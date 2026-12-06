@@ -14,6 +14,11 @@ Feature views (`feature_view`, default 'minimal'; names, widths and constants ar
                   within-group percentile, five neighbourhood densities and three k-NN distances
                   (features.PM_REPORT_NAMES). SR has no further per-report features, so for SR
                   this is an alias of 'context' (state() records the effective view).
+  relative        no location cue: PM tokens (report relative to its group, (y/s - median) / IQR,
+                  is_g1, percentile, five neighbourhood densities, three k-NN distances); context
+                  (log n_g1, log n_g2, per group narrowest-density max / mean / std). No standard
+                  moments, quantiles or histogram. SR tokens (sign of the report, is_g1), context
+                  (log n_g1, log n_g2). Meant for the correction target below.
 Every feature comes from the round's observation (features.py), on the complete round and group,
 before any token sampling; training samples rows of the full-round matrix together with their labels.
 The first two token columns and the first four context values are never rescaled. Added columns
@@ -25,6 +30,18 @@ Outputs use a valid parameterisation on the benchmark scale:
     mean = tanh(a),  second = mean^2 + (1 - mean^2) sigmoid(b)
 so -1 <= mean <= 1 and mean^2 <= second <= 1 by construction, and
 variance = second - mean^2.
+
+Targets (`target`, default 'absolute'):
+  absolute    the network outputs the moments with the parameterisation above.
+  correction  the network outputs corrections to the standard estimate (standard_moments, unprojected):
+                  mean = mean_std + scale_mean z0,  var = var_std + scale_var z1
+              The last layer starts at zero, so an untrained model is standard aggregation. The loss is
+              taken on these values; the usual projection is applied to the output afterwards. Scales are
+              the RMS error of the standard estimate on the training rounds, and a penalty
+              gamma (z0^2 + lambda_var z1^2) is added (both groups of rounds). `fit` trains one network per
+              gamma in `gamma_grid` (same seed) and keeps the one with the best validation score.
+Validation score (`val_metric`): 'utility' = mean L_u (default), 'ratio_to_standard' = pooled MSE / MSE of
+the projected standard estimate on the validation rounds, mean + lambda_var variance (no penalty term).
 
 Hybrid loss (normalised per round):
     L_u     = ((mean_hat - mean) / scale_mean)^2 + lambda_var ((var_hat - var) / scale_var)^2
@@ -56,7 +73,10 @@ from .base import Method, MethodOutput
 from .removal import device_for
 
 LOSS_VARIANTS = ('utility', 'utility+clean', 'utility+clean+aux')
-FEATURE_VIEWS = ('minimal', 'context', 'context_report')
+FEATURE_VIEWS = ('minimal', 'context', 'context_report', 'relative')
+TARGETS = ('absolute', 'correction')
+VAL_METRICS = ('utility', 'ratio_to_standard')
+DEFAULT_GAMMA_GRID = (0.0, 0.1, 0.3, 1.0, 3.0)
 FEATURE_SCHEMA_VERSION = 1
 N_BASE_TOK, N_BASE_CTX = 2, 4
 BASE_TOKEN_NAMES = ['report_norm', 'is_g1']
@@ -64,6 +84,10 @@ BASE_CONTEXT_NAMES = ['log_n_g1', 'log_n_g2', 'standard_mean', 'standard_varianc
 PM_TOKEN_EXTRA = list(F.PM_REPORT_NAMES[1:])                  # y / s is already token column 0
 PM_CONTEXT_EXTRA = [f'{tag}_{c}' for tag in ('g1', 'g2') for c in F.PM_CONTEXT_NAMES[1:]]   # no log size
 SR_CONTEXT_EXTRA = list(F.SR_NAMES[2:6])
+REL_BASE_TOKEN_NAMES = {'PM': ['report_rel', 'is_g1'], 'SR': ['report_sign', 'is_g1']}
+REL_BASE_CONTEXT_NAMES = ['log_n_g1', 'log_n_g2']
+REL_PM_TOKEN_EXTRA = list(F.PM_REPORT_NAMES[2:])             # percentile, densities, k-NN distances
+REL_PM_CONTEXT_EXTRA = [f'{tag}_{c}' for tag in ('g1', 'g2') for c in F.PM_CONTEXT_NAMES[-3:]]   # density stats
 DS_CONFIG = {'width': 64}
 ST_CONFIG = {'d': 64, 'heads': 4, 'n_ind': 16, 'n_seeds': 2, 'n_isab': 2}
 SCALER_POLICY = ('z-score of added columns only; fitted on training rounds (tokens: exact two-pass over every '
@@ -76,9 +100,22 @@ def effective_view(view: str, protocol) -> str:
     return 'context' if view == 'context_report' and protocol == 'SR' else view
 
 
+def n_base(view: str):
+    """(token, context) columns at the front that are never rescaled."""
+    return (2, 2) if view == 'relative' else (N_BASE_TOK, N_BASE_CTX)
+
+
 def feature_names(view: str, protocol):
     """Ordered (token names, context names) of a view for one protocol."""
     v = effective_view(view, protocol)
+    if v == 'relative':
+        if protocol not in ('PM', 'SR'):
+            raise ValueError(f"feature view {view!r} needs a protocol (PM or SR), got {protocol!r}")
+        tok, ctx = list(REL_BASE_TOKEN_NAMES[protocol]), list(REL_BASE_CONTEXT_NAMES)
+        if protocol == 'PM':
+            tok += REL_PM_TOKEN_EXTRA
+            ctx += REL_PM_CONTEXT_EXTRA
+        return tok, ctx
     tok, ctx = list(BASE_TOKEN_NAMES), list(BASE_CONTEXT_NAMES)
     if v != 'minimal':
         if protocol not in ('PM', 'SR'):
@@ -98,6 +135,8 @@ def tokens_and_context(obs, view: str = 'minimal'):
     """Unscaled (tokens (N, d_tok), context (d_ctx,)), float32, from the observation only."""
     v = effective_view(view, obs['protocol'])
     mech = get_mechanism(obs['protocol'], obs['epsilon'])
+    if v == 'relative':
+        return _relative_features(obs, mech)
     scale = mech.s if obs['protocol'] == 'PM' else 1.0
     y = np.asarray(obs['reports'], np.float32) / scale
     g1 = (np.asarray(obs['groups']) == G1).astype(np.float32)
@@ -121,6 +160,31 @@ def tokens_and_context(obs, view: str = 'minimal'):
     return (tok if extra_tok is None else np.column_stack([tok, extra_tok])), ctx
 
 
+def _relative_features(obs, mech):
+    """'relative' view: no absolute location of the reports and no decoded moments in the input."""
+    g = np.asarray(obs['groups'])
+    g1 = (g == G1).astype(np.float32)
+    ctx = [math.log(max(obs['n_g1'], 1)), math.log(max(obs['n_g2'], 1))]
+    if obs['protocol'] == 'SR':
+        tok = np.column_stack([np.sign(np.asarray(obs['reports'], np.float64)), g1])
+        return tok.astype(np.float32), np.array(ctx, np.float32)
+    yy = np.asarray(obs['reports'], np.float64)
+    rel = np.zeros(len(yy))
+    extra = np.zeros((len(yy), len(REL_PM_TOKEN_EXTRA)))
+    for grp in (G1, G2):
+        idx = np.flatnonzero(g == grp)
+        if not len(idx):
+            ctx += [0.0, 0.0, 0.0]
+            continue
+        rf, gctx = F.pm_group_features(yy[idx], mech.s)       # complete group, before any sampling
+        u = yy[idx] / mech.s
+        q25, med, q75 = np.percentile(u, [25, 50, 75])
+        rel[idx] = (u - med) / max(q75 - q25, 1e-6)
+        extra[idx] = rf[:, 2:]
+        ctx += list(gctx[-3:])
+    return np.column_stack([rel, g1, extra]).astype(np.float32), np.array(ctx, np.float32)
+
+
 def _heads(z):
     a, b = z[..., 0], z[..., 1]
     mean = torch.tanh(a)
@@ -128,16 +192,36 @@ def _heads(z):
     return mean, var
 
 
+def _out(z, head):
+    """'absolute': valid (mean, var); 'raw': the two unconstrained outputs (corrections in scale units)."""
+    return _heads(z) if head == 'absolute' else (z[..., 0], z[..., 1])
+
+
+def ratio_to_standard(mean, var, true_mean, true_var, std_mean, std_var, lambda_var=1.0):
+    """Pooled MSE / MSE of the standard estimate, mean + lambda_var variance, both projected."""
+    m = np.clip(mean, -1.0, 1.0)
+    v = np.clip(var, 0.0, 1.0 - m ** 2)
+    sm = np.clip(std_mean, -1.0, 1.0)
+    sv = np.clip(std_var, 0.0, 1.0 - sm ** 2)
+    rm = np.sum((m - true_mean) ** 2) / max(np.sum((sm - true_mean) ** 2), 1e-12)
+    rv = np.sum((v - true_var) ** 2) / max(np.sum((sv - true_var) ** 2), 1e-12)
+    return float(rm + lambda_var * rv)
+
+
 class DeepSetsNet(nn.Module):
     """Token column 1 must be the raw 0/1 group indicator: it splits the pooling."""
 
-    def __init__(self, d_tok=2, d_ctx=4, width=64):
+    def __init__(self, d_tok=2, d_ctx=4, width=64, head='absolute'):
         super().__init__()
+        self.head_kind = head
         self.phi = nn.Sequential(nn.Linear(d_tok, width), nn.ReLU(), nn.Linear(width, width), nn.ReLU(),
                                  nn.Linear(width, width), nn.ReLU())
         self.rho = nn.Sequential(nn.Linear(2 * width + d_ctx, 128), nn.ReLU(), nn.Linear(128, 64), nn.ReLU(),
                                  nn.Linear(64, 2))
         self.aux = nn.Sequential(nn.Linear(2 * width + d_ctx, 64), nn.ReLU(), nn.Linear(64, 1))
+        if head == 'raw':                                       # correction target: start at zero
+            nn.init.zeros_(self.rho[-1].weight)
+            nn.init.zeros_(self.rho[-1].bias)
 
     def forward(self, tok, mask, ctx):
         h = self.phi(tok)                                       # (B, T, w)
@@ -148,7 +232,7 @@ class DeepSetsNet(nn.Module):
         pooled = torch.cat([p1, p2, ctx], -1)
         own = torch.where(tok[..., 1:2] > 0.5, p1.unsqueeze(1), p2.unsqueeze(1))
         logits = self.aux(torch.cat([h, own, ctx.unsqueeze(1).expand(-1, h.shape[1], -1)], -1)).squeeze(-1)
-        return _heads(self.rho(pooled)), logits
+        return _out(self.rho(pooled), self.head_kind), logits
 
 
 class _MAB(nn.Module):
@@ -175,14 +259,18 @@ class _ISAB(nn.Module):
 
 
 class SetTransformerNet(nn.Module):
-    def __init__(self, d_tok=2, d_ctx=4, d=64, heads=4, n_ind=16, n_seeds=2, n_isab=2):
+    def __init__(self, d_tok=2, d_ctx=4, d=64, heads=4, n_ind=16, n_seeds=2, n_isab=2, head='absolute'):
         super().__init__()
+        self.head_kind = head
         self.embed = nn.Linear(d_tok, d)
         self.isabs = nn.ModuleList([_ISAB(d, heads, n_ind) for _ in range(n_isab)])
         self.seeds = nn.Parameter(torch.randn(1, n_seeds, d) / math.sqrt(d))
         self.pma = _MAB(d, heads)
         self.head = nn.Sequential(nn.Linear(n_seeds * d + d_ctx, 128), nn.ReLU(), nn.Linear(128, 2))
         self.aux = nn.Sequential(nn.Linear(d + n_seeds * d + d_ctx, 64), nn.ReLU(), nn.Linear(64, 1))
+        if head == 'raw':                                       # correction target: start at zero
+            nn.init.zeros_(self.head[-1].weight)
+            nn.init.zeros_(self.head[-1].bias)
 
     def forward(self, tok, mask, ctx):
         pad = ~mask.bool()
@@ -192,7 +280,7 @@ class SetTransformerNet(nn.Module):
         pooled = self.pma(self.seeds.expand(tok.shape[0], -1, -1), h, pad).flatten(1)
         z = torch.cat([pooled, ctx], -1)
         logits = self.aux(torch.cat([h, z.unsqueeze(1).expand(-1, h.shape[1], -1)], -1)).squeeze(-1)
-        return _heads(self.head(z)), logits
+        return _out(self.head(z), self.head_kind), logits
 
 
 class SetRecovery(Method):
@@ -201,14 +289,27 @@ class SetRecovery(Method):
     def __init__(self, arch: str = 'deepsets', loss: str = 'utility+clean+aux', lambda_clean: float = 1.0,
                  lambda_aux: float = 0.1, lambda_var: float = 1.0, token_cap: int = 1024, batch_rounds: int = 16,
                  epochs: int = 40, lr: float = 1e-3, weight_decay: float = 1e-5, patience: int = 6,
-                 feature_view: str = 'minimal', seed: int = 0, device: str = 'auto'):
+                 feature_view: str = 'minimal', seed: int = 0, device: str = 'auto', target: str = 'absolute',
+                 gamma_grid=None, val_metric: str = 'utility'):
         if arch not in ('deepsets', 'settransformer'):
             raise ValueError("arch must be 'deepsets' or 'settransformer'")
         if loss not in LOSS_VARIANTS:
             raise ValueError(f"loss must be one of {LOSS_VARIANTS}")
+        if target not in TARGETS:
+            raise ValueError(f"target must be one of {TARGETS}")
+        if val_metric not in VAL_METRICS:
+            raise ValueError(f"val_metric must be one of {VAL_METRICS}")
         effective_view(feature_view, None)                     # validates the name
         self.arch, self.loss_variant, self.feature_view = arch, loss, feature_view
-        self.name = (f"{arch}_recovery" + ('' if feature_view == 'minimal' else f'_{feature_view}')
+        self.target, self.val_metric = target, val_metric
+        # the penalty acts on corrections only; an absolute model has no correction to penalise
+        grid = gamma_grid if gamma_grid is not None else DEFAULT_GAMMA_GRID
+        self.gamma_grid = tuple(float(g) for g in grid) if target == 'correction' else (0.0,)
+        if not self.gamma_grid or any(g < 0 for g in self.gamma_grid):
+            raise ValueError(f"gamma_grid must be non-empty and >= 0, got {gamma_grid!r}")
+        self.gamma_, self.gamma_scores_ = self.gamma_grid[0], []
+        self.name = (f"{arch}_{'recovery' if target == 'absolute' else 'correction'}"
+                     + ('' if feature_view == 'minimal' else f'_{feature_view}')
                      + ('' if loss == 'utility+clean+aux' else f"[{loss}]"))
         self.lambda_clean = lambda_clean if 'clean' in loss else 0.0
         self.lambda_aux = lambda_aux if 'aux' in loss else 0.0
@@ -242,19 +343,24 @@ class SetRecovery(Method):
         self.tok_mu_, self.tok_sd_ = np.asarray(tok_mu, np.float32), np.asarray(tok_sd, np.float32)
         self.ctx_mu_, self.ctx_sd_ = np.asarray(ctx_mu, np.float32), np.asarray(ctx_sd, np.float32)
 
+    @property
+    def _n_base(self):
+        return n_base(self.feature_view)
+
     def _fit_scaler(self, items):
         """Train-only z-score of the added columns (see SCALER_POLICY); no sampling, no extra copy."""
-        dt, dc = self.d_tok - N_BASE_TOK, self.d_ctx - N_BASE_CTX
+        nbt, nbc = self._n_base
+        dt, dc = self.d_tok - nbt, self.d_ctx - nbc
         n = sum(len(it[0]) for it in items)
         s = np.zeros(dt)
         for it in items:
-            s += it[0][:, N_BASE_TOK:].sum(0, dtype=np.float64)
+            s += it[0][:, nbt:].sum(0, dtype=np.float64)
         tok_mu = s / max(n, 1)
         ss = np.zeros(dt)
         for it in items:
-            ss += ((it[0][:, N_BASE_TOK:].astype(np.float64) - tok_mu) ** 2).sum(0)
+            ss += ((it[0][:, nbt:].astype(np.float64) - tok_mu) ** 2).sum(0)
         tok_sd = np.sqrt(ss / max(n, 1))
-        C = np.stack([it[1][N_BASE_CTX:] for it in items]).astype(np.float64) if items else np.zeros((0, dc))
+        C = np.stack([it[1][nbc:] for it in items]).astype(np.float64) if items else np.zeros((0, dc))
         ctx_mu = C.mean(0) if len(C) else np.zeros(dc)
         ctx_sd = C.std(0) if len(C) else np.ones(dc)
         safe = lambda sd: np.where(sd < 1e-8, 1.0, sd)      # constant column -> centred only  # noqa: E731
@@ -262,11 +368,12 @@ class SetRecovery(Method):
         self.scaler_rows_ = {'token_rows': int(n), 'rounds': len(items)}
 
     def _scale(self, tok, ctx):
-        """In place on the added columns; the first two token and four context columns stay raw."""
-        if self.d_tok > N_BASE_TOK:
-            tok[:, N_BASE_TOK:] = (tok[:, N_BASE_TOK:] - self.tok_mu_) / self.tok_sd_
-        if self.d_ctx > N_BASE_CTX:
-            ctx[N_BASE_CTX:] = (ctx[N_BASE_CTX:] - self.ctx_mu_) / self.ctx_sd_
+        """In place on the added columns; the base token and context columns (n_base) stay raw."""
+        nbt, nbc = self._n_base
+        if self.d_tok > nbt:
+            tok[:, nbt:] = (tok[:, nbt:] - self.tok_mu_) / self.tok_sd_
+        if self.d_ctx > nbc:
+            ctx[nbc:] = (ctx[nbc:] - self.ctx_mu_) / self.ctx_sd_
         return tok, ctx
 
     def features(self, obs):
@@ -278,20 +385,26 @@ class SetRecovery(Method):
             raise ValueError(f"feature width {tok.shape[1]}/{len(ctx)} != schema {self.d_tok}/{self.d_ctx}")
         return self._scale(tok, ctx)
 
+    @property
+    def _needs_standard(self):
+        return self.target == 'correction' or self.val_metric == 'ratio_to_standard'
+
     def _prep(self, rounds):
         out = []
         for r in rounds:
             tok, ctx = tokens_and_context(r.observation, self.feature_view)
+            std = standard_moments(r.observation) if self._needs_standard else (0.0, 0.0)
             out.append((tok, ctx, r.is_fake.astype(np.float32),
                         np.float32(r.labels['genuine_mean']), np.float32(r.labels['genuine_variance']),
-                        bool(r.meta.get('n_fake', 0) == 0)))
+                        bool(r.meta.get('n_fake', 0) == 0), np.float32(std[0]), np.float32(std[1])))
         return out
 
     # ------------------------------------------------------------ training
     def _net(self):
+        head = 'absolute' if self.target == 'absolute' else 'raw'
         if self.arch == 'deepsets':
-            return DeepSetsNet(d_tok=self.d_tok, d_ctx=self.d_ctx, **self.model_config)
-        return SetTransformerNet(d_tok=self.d_tok, d_ctx=self.d_ctx, **self.model_config)
+            return DeepSetsNet(d_tok=self.d_tok, d_ctx=self.d_ctx, head=head, **self.model_config)
+        return SetTransformerNet(d_tok=self.d_tok, d_ctx=self.d_ctx, head=head, **self.model_config)
 
     def _batch(self, items, rng, cap):
         T = max(min(len(it[0]), cap) if cap else len(it[0]) for it in items)
@@ -306,13 +419,23 @@ class SetRecovery(Method):
         ctx = np.stack([it[1] for it in items])
         tgt = np.array([[it[3], it[4]] for it in items], np.float32)
         clean = np.array([it[5] for it in items])
+        base = np.array([[it[6], it[7]] for it in items], np.float32)
         dev = self.device
         return (torch.from_numpy(tok).to(dev), torch.from_numpy(mask).to(dev), torch.from_numpy(ctx).to(dev),
-                torch.from_numpy(lab).to(dev), torch.from_numpy(tgt).to(dev), torch.from_numpy(clean).to(dev))
+                torch.from_numpy(lab).to(dev), torch.from_numpy(tgt).to(dev), torch.from_numpy(clean).to(dev),
+                torch.from_numpy(base).to(dev))
+
+    def _moments(self, out, base, scales):
+        """(mean, var) before projection, and the corrections in scale units (None for 'absolute')."""
+        if self.target == 'absolute':
+            return out[0], out[1], None
+        z0, z1 = out
+        return base[:, 0] + scales.mean * z0, base[:, 1] + scales.var * z1, (z0, z1)
 
     def _loss(self, batch, scales):
-        tok, mask, ctx, lab, tgt, clean = batch
-        (mean, var), logits = self.model(tok, mask, ctx)
+        tok, mask, ctx, lab, tgt, clean, base = batch
+        out, logits = self.model(tok, mask, ctx)
+        mean, var, z = self._moments(out, base, scales)
         lu = ((mean - tgt[:, 0]) / scales.mean) ** 2 + self.lambda_var * ((var - tgt[:, 1]) / scales.var) ** 2
         att, cln = ~clean, clean
         loss = lu[att].mean() if att.any() else lu.sum() * 0
@@ -322,13 +445,13 @@ class SetRecovery(Method):
             bce = nn.functional.binary_cross_entropy_with_logits(logits, lab, reduction='none')
             per_round = (bce * mask).sum(1) / mask.sum(1).clamp_min(1.0)
             loss = loss + self.lambda_aux * per_round.mean()
+        if z is not None and self.gamma_:
+            loss = loss + self.gamma_ * (z[0] ** 2 + self.lambda_var * z[1] ** 2).mean()
         return loss, lu
 
     def fit(self, train, val):
         torch.manual_seed(self.seed)
         rng = np.random.default_rng(self.seed)
-        scales = UtilityScales.from_rounds(train, self.lambda_var)
-        self.scales_ = scales
         protocols = sorted({r.observation['protocol'] for r in train})
         self._set_schema(protocols[0] if len(protocols) == 1 else None)
         tr = self._prep(train)
@@ -338,9 +461,44 @@ class SetRecovery(Method):
         va = self._prep(val)
         for it in va:
             self._scale(it[0], it[1])
+        scales = (UtilityScales.from_rounds(train, self.lambda_var) if self.target == 'absolute'
+                  else self._correction_scales(tr))
+        self.scales_ = scales
+        if len(self.gamma_grid) == 1:                          # one network (every absolute model)
+            self.gamma_ = self.gamma_grid[0]
+            best, best_state, hist = self._train(tr, va, scales, rng)
+            if best_state is not None:
+                self.model.load_state_dict(best_state)
+            self.history, self.best_val_utility_ = hist, best
+            self.gamma_scores_ = [{'gamma': self.gamma_, 'best_val': best, 'epochs': len(hist)}]
+            return self
+        keep, self.gamma_scores_ = None, []
+        for g in self.gamma_grid:                              # one network per gamma, same seed
+            torch.manual_seed(self.seed)
+            rng = np.random.default_rng(self.seed)
+            self.gamma_ = g
+            best, best_state, hist = self._train(tr, va, scales, rng)
+            self.gamma_scores_.append({'gamma': g, 'best_val': best, 'epochs': len(hist)})
+            if keep is None or best < keep[1] - 1e-12:
+                keep = (g, best, best_state if best_state is not None else
+                        {k: v.detach().clone() for k, v in self.model.state_dict().items()}, hist)
+        self.gamma_, self.best_val_utility_, state, self.history = keep
+        self.model = self._net().to(self.device)
+        self.model.load_state_dict(state)
+        return self
+
+    def _correction_scales(self, tr):
+        """RMS error of the standard estimate on the training rounds (floors as UtilityScales)."""
+        sm, sv = np.array([it[6] for it in tr], float), np.array([it[7] for it in tr], float)
+        tm, tv = np.array([it[3] for it in tr], float), np.array([it[4] for it in tr], float)
+        return UtilityScales(max(float(np.sqrt(np.mean((sm - tm) ** 2))), 1e-3),
+                             max(float(np.sqrt(np.mean((sv - tv) ** 2))), 1e-4), self.lambda_var)
+
+    def _train(self, tr, va, scales, rng):
+        """Train one network with early stopping; returns (best validation score, its weights, history)."""
         self.model = self._net().to(self.device)
         opt = torch.optim.AdamW(self.model.parameters(), lr=self.lr, weight_decay=self.weight_decay)
-        best, best_state, bad = np.inf, None, 0
+        best, best_state, bad, hist = np.inf, None, 0, []
         for epoch in range(self.epochs):
             self.model.train()
             order = rng.permutation(len(tr))
@@ -354,8 +512,8 @@ class SetRecovery(Method):
                 nn.utils.clip_grad_norm_(self.model.parameters(), 1.0)
                 opt.step()
                 tot += float(loss.detach()) * len(batch[0])
-            vu = self._val_utility(va, scales, rng)
-            self.history.append({'epoch': epoch, 'train_loss': tot / len(tr), 'val_utility': vu})
+            vu = self._val_score(va, scales, rng)
+            hist.append({'epoch': epoch, 'train_loss': tot / len(tr), 'val_utility': vu})
             if vu < best - 1e-9:
                 best, bad = vu, 0
                 best_state = {k: v.detach().clone() for k, v in self.model.state_dict().items()}
@@ -363,10 +521,25 @@ class SetRecovery(Method):
                 bad += 1
                 if bad >= self.patience:
                     break
-        if best_state is not None:
-            self.model.load_state_dict(best_state)
-        self.best_val_utility_ = best
-        return self
+        return best, best_state, hist
+
+    def _val_score(self, va, scales, rng):
+        if self.val_metric == 'utility':
+            return self._val_utility(va, scales, rng)
+        self.model.eval()
+        pm, pv = [], []
+        with torch.no_grad():
+            for i in range(0, len(va), self.batch_rounds):
+                b = self._batch(va[i:i + self.batch_rounds], rng, self.token_cap)
+                out, _ = self.model(b[0], b[1], b[2])
+                mean, var, _ = self._moments(out, b[6], scales)
+                pm.append(mean.cpu().numpy())
+                pv.append(var.cpu().numpy())
+        if not pm:
+            return np.inf
+        col = lambda k: np.array([it[k] for it in va], float)  # noqa: E731
+        return ratio_to_standard(np.concatenate(pm), np.concatenate(pv), col(3), col(4), col(6), col(7),
+                                 self.lambda_var)
 
     def _val_utility(self, va, scales, rng):
         self.model.eval()
@@ -381,13 +554,16 @@ class SetRecovery(Method):
     def predict(self, obs, labels=None):
         t0 = time.perf_counter()
         tok, ctx = self.features(obs)
+        base = standard_moments(obs) if self.target == 'correction' else None
         t1 = time.perf_counter()
         self.model.eval()
         with torch.no_grad():
             t = torch.from_numpy(tok).unsqueeze(0).to(self.device)
             m = torch.ones(1, len(tok), device=self.device)
-            (mean, var), logits = self.model(t, m, torch.from_numpy(ctx).unsqueeze(0).to(self.device))
-            mean, var, scores = float(mean), float(var), torch.sigmoid(logits[0]).cpu().numpy()
+            out, logits = self.model(t, m, torch.from_numpy(ctx).unsqueeze(0).to(self.device))
+            mean, var, scores = float(out[0]), float(out[1]), torch.sigmoid(logits[0]).cpu().numpy()
+        if base is not None:                                   # correction: standard estimate + correction
+            mean, var = base[0] + self.scales_.mean * mean, base[1] + self.scales_.var * var
         t2 = time.perf_counter()
         return MethodOutput(mean, var, scores=scores,
                             info={'t_features': t1 - t0, 't_network': t2 - t1, 'n_tokens': len(tok)})
@@ -412,7 +588,9 @@ class SetRecovery(Method):
                            'tok_mean': self.tok_mu_.tolist(), 'tok_std': self.tok_sd_.tolist(),
                            'ctx_mean': self.ctx_mu_.tolist(), 'ctx_std': self.ctx_sd_.tolist()},
                 'model_config': self.model_config, 'n_params': self.n_params(),
-                'train_tokens_max': self.train_tokens_max_}
+                'train_tokens_max': self.train_tokens_max_,
+                'target': self.target, 'val_metric': self.val_metric, 'gamma_grid': list(self.gamma_grid),
+                'gamma': self.gamma_, 'gamma_scores': self.gamma_scores_}
 
     def restore_features(self, st: dict):
         """Schema and scaler from a checkpoint state. States without feature metadata (written before
@@ -432,7 +610,8 @@ class SetRecovery(Method):
         sc = st.get('scaler', {})
         self._set_scaler(sc.get('tok_mean', []), sc.get('tok_std', []), sc.get('ctx_mean', []),
                          sc.get('ctx_std', []))
-        if len(self.tok_mu_) != self.d_tok - N_BASE_TOK or len(self.ctx_mu_) != self.d_ctx - N_BASE_CTX:
+        nbt, nbc = self._n_base
+        if len(self.tok_mu_) != self.d_tok - nbt or len(self.ctx_mu_) != self.d_ctx - nbc:
             raise ValueError(f"scaler widths {len(self.tok_mu_)}/{len(self.ctx_mu_)} do not match the schema")
         self.scaler_rows_ = {k: sc[k] for k in ('token_rows', 'rounds') if k in sc} or self.scaler_rows_
         self.model_config = st.get('model_config', self.model_config)

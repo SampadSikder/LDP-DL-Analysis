@@ -80,8 +80,10 @@ def _row(method, seed, tag, r: TrainingRound, rec, out):
 
 
 def run_unit(store: RoundStore, manifest: dict, protocol: str, eps: float, train_sources, test_sources,
-             method_name: str, seed: int, cfg: dict, out_dir: str, tag: str, allowed=None):
-    """Fit one method on one training-source set and write per-round results for every destination."""
+             method_name: str, seed: int, cfg: dict, out_dir: str, tag: str, allowed=None, val_sources=None):
+    """Fit one method on one training-source set and write per-round results for every destination.
+    Validation rounds come from `val_sources` when given (another source), else from the training sources;
+    the tag must then name the validation source so unit keys stay distinct."""
     key = f"{tag}__{protocol}_eps{eps:g}__{'+'.join(train_sources)}__{method_name}__s{seed}"
     done_path = os.path.join(out_dir, 'units', key + '.done.json')
     if os.path.exists(done_path):
@@ -93,7 +95,7 @@ def run_unit(store: RoundStore, manifest: dict, protocol: str, eps: float, train
         _write_json(done_path, {'status': 'unavailable', 'reason': str(e)})
         return 'unavailable'
     train = rounds_from_store(store, manifest, 'train', protocol, eps, train_sources, allowed)
-    val = rounds_from_store(store, manifest, 'val', protocol, eps, train_sources, allowed)
+    val = rounds_from_store(store, manifest, 'val', protocol, eps, val_sources or train_sources, allowed)
     proc = psutil.Process()
     t0 = time.perf_counter()
     try:
@@ -111,13 +113,16 @@ def run_unit(store: RoundStore, manifest: dict, protocol: str, eps: float, train
         rows += [_row(method, seed, tag, r, manifest[r.round_id], out) for r, out in zip(test, outs)]
     df = pd.DataFrame(rows)
     df['train_sources'] = '+'.join(train_sources)
+    if val_sources:
+        df['val_sources'] = '+'.join(val_sources)
     df['fit_time'] = fit_time
     df['peak_rss_mb'] = proc.memory_info().rss / 2 ** 20
     res_path = os.path.join(out_dir, 'per_round', key + '.csv')
     os.makedirs(os.path.dirname(res_path), exist_ok=True)
     df.to_csv(res_path, index=False)
     _write_json(done_path, {'status': 'completed', 'rows': len(df), 'fit_time': fit_time,
-                            'n_train_rounds': len(train), 'n_val_rounds': len(val)})
+                            'n_train_rounds': len(train), 'n_val_rounds': len(val),
+                            'val_sources': '+'.join(val_sources or train_sources)})
     return 'completed'
 
 

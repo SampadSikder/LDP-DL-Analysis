@@ -72,15 +72,32 @@ def cmd_generate(cfg, splits):
     print(cov.groupby(['split', 'status']).size().to_string())
 
 
-def training_sets(cfg):
+def training_plan(cfg):
+    """(tag, train sources, validation sources, test sources) per training set.
+
+    Default: validation rounds come from the training sources. `validation: other_source` instead trains
+    on one source and validates on another (every ordered pair, tag 'val-<validation source>'), testing
+    on all sources, so the third is never seen; multi-source sets are not built in that mode."""
     sources = cfg['sources']
-    sets = [('single-source', (s,), tuple(sources)) for s in sources]
+    mode = cfg.get('validation', 'training_sources')
+    if mode == 'other_source':
+        if len(sources) < 2:
+            raise SystemExit("validation: other_source needs at least two sources")
+        return [(f'val-{v}', (t,), (v,), tuple(sources)) for t in sources for v in sources if v != t]
+    if mode != 'training_sources':
+        raise SystemExit(f"validation must be 'training_sources' or 'other_source', got {mode!r}")
+    sets = [('single-source', (s,), (s,), tuple(sources)) for s in sources]
     if cfg.get('multi_source', True) and len(sources) >= 3:
         for test in sources:
             train = tuple(s for s in sources if s != test)
             if len(train) == 2:
-                sets.append(('multi-source', train, (test,)))
+                sets.append(('multi-source', train, train, (test,)))
     return sets
+
+
+def training_sets(cfg):
+    """(tag, train sources, test sources); see training_plan for the validation sources."""
+    return [(tag, tr, te) for tag, tr, _, te in training_plan(cfg)]
 
 
 def cmd_evaluate(cfg, methods=None, shard=(0, 1)):
@@ -93,17 +110,18 @@ def cmd_evaluate(cfg, methods=None, shard=(0, 1)):
         raise SystemExit(f"{len(missing):,} configured rounds not generated yet: run `generate` first")
     methods = methods or cfg['methods']
     seeds = cfg.get('seeds', [0])
-    units = [(protocol, eps, tag, train_src, test_src, m, seed)
+    units = [(protocol, eps, tag, train_src, val_src, test_src, m, seed)
              for protocol, eps in itertools.product(cfg['protocols'], cfg['epsilon'])
-             for tag, train_src, test_src in training_sets(cfg)
+             for tag, train_src, val_src, test_src in training_plan(cfg)
              for m in methods
              for seed in (seeds if m not in ('standard', 'oracle_removal', 'constant', 'kmeans') else [0])]
     i, n = shard
     print(f"{len(units):,} units; this process runs shard {i}/{n}: {len(units[i::n]):,}")
-    for protocol, eps, tag, train_src, test_src, m, seed in units[i::n]:
+    for protocol, eps, tag, train_src, val_src, test_src, m, seed in units[i::n]:
         t0 = time.perf_counter()
         status = run_unit(store, manifest, protocol, float(eps), list(train_src), list(test_src),
-                          m, seed, cfg, out_dir(cfg), tag, allowed)
+                          m, seed, cfg, out_dir(cfg), tag, allowed,
+                          val_sources=list(val_src) if val_src != train_src else None)
         print(f"{protocol} eps={eps} {tag} train={'+'.join(train_src)} {m} s{seed}: {status} "
               f"({time.perf_counter() - t0:.1f}s)", flush=True)
 

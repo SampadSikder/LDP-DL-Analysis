@@ -21,8 +21,14 @@
 #   setfeat    optional, after breadth: Deep Sets / Set Transformer with richer observation-only inputs
 #              (feature views 'context', PM+SR; 'context_report', PM) on breadth's rounds, then
 #              compare_setfeat.py (paired vs the 'minimal' breadth models; logs/setfeat_compare.log) [GPU]
-#   budget_extra  optional, after budget: FT-Transformer removal and Deep Sets with group context on the
-#              budget ladder, their frozen checkpoints on the below-budget rounds, then asr      [GPU]
+#   budget_extra  optional, after budget: FT-Transformer removal, Deep Sets with group context and Set
+#              Transformer without / with group context on the budget ladder, their frozen checkpoints on
+#              the below-budget rounds, then asr                                                [GPU]
+#   xval       optional, after breadth generate: Deep Sets / Set Transformer predicting a correction to the
+#              standard estimate (penalty gamma chosen on validation), trained on one source, validated on
+#              another, tested on all three, next to the absolute models and k-means on the same split
+#              (breadth_xval.yaml). Own results root $RESULTS/xval with breadth's rounds linked in; then
+#              attack_success.py and compare_xval.py (logs/xval_compare.log, figures in xval/figures)  [GPU]
 #   asr        after budget and breadth: attack success before / after each defence, kept share of hits,
 #              MSE and utility gain, from per_round files (attack_success.py ->
 #              <experiment>/attack_success.csv.gz, a few MB; copy these to plot locally)    [CPU]
@@ -75,14 +81,14 @@ job () {
   else say "FAILED $name -- see $LOGS/$name.log"; return 1; fi
 }
 
-# evaluate <config> in $SHARDS processes, round-robin over GPUs
+# evaluate <config> in $SHARDS processes, round-robin over GPUs [results root, default $R]
 eval_sharded () {
-  local cfg=$1 name=$2 n=$SHARDS i gpu pids=() fail=0
+  local cfg=$1 name=$2 root=${3:-$R} n=$SHARDS i gpu pids=() fail=0
   say "start  ${name}_evaluate ($n shards, $NGPU GPUs, $THREADS threads each)"
   for (( i = 0; i < n; i++ )); do
     gpu=""; (( NGPU > 0 )) && gpu=$(( i % NGPU ))
     CUDA_VISIBLE_DEVICES=$gpu OMP_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS OPENBLAS_NUM_THREADS=$THREADS \
-      "$PY" scripts/mean_variance/run.py evaluate --config "$cfg" --shard "$i/$n" --results-root "$R" \
+      "$PY" scripts/mean_variance/run.py evaluate --config "$cfg" --shard "$i/$n" --results-root "$root" \
       >> "$LOGS/${name}_evaluate_shard$i.log" 2>&1 &
     pids+=($!)
   done
@@ -182,11 +188,13 @@ stage_budget () {
 
 stage_breadth () { grid "$C/breadth.yaml" breadth; }
 
-# FT removal and Deep Sets (group context) on the budget ladder; frozen on below-budget rounds; then ASR
+# FT removal, Deep Sets (group context), Set Transformer (both views) on the budget ladder; frozen on
+# below-budget rounds; then ASR
 stage_budget_extra () {
   eval_sharded "$C/budget_sweep_setfeat.yaml" budget_sweep_setfeat || return 1
   job below_budget_extra_frozen run evaluate-frozen --config "$C/below_budget.yaml" \
-      --checkpoints "$R/budget_sweep/checkpoints" --methods ft_removal deepsets_recovery_context || return 1
+      --checkpoints "$R/budget_sweep/checkpoints" --methods ft_removal deepsets_recovery_context \
+      settransformer_recovery settransformer_recovery_context || return 1
   stage_asr
 }
 
@@ -204,6 +212,22 @@ stage_setfeat () {
   eval_sharded "$C/breadth_setfeat_report.yaml" breadth_setfeat_report || return 1
   job setfeat_compare "$PY" scripts/mean_variance/compare_setfeat.py --results-root "$R" || return 1
   sed -n '/^== verdicts/,/^$/p' "$LOGS/setfeat_compare.log" | sed 's/^/    /'
+}
+
+# correction-to-standard set models on the train / validate-on-another-source split (needs breadth generate).
+# Own results root with breadth's rounds linked in (same experiment name -> same round ids), so breadth's
+# results, checkpoints and attack_success.csv.gz stay as they are.
+stage_xval () {
+  local X=$R/xval jobs=$(( NCPU < 32 ? NCPU : 32 ))
+  [[ -f $R/breadth/rounds/manifest.jsonl ]] || {
+    say "FAILED xval -- $R/breadth/rounds missing: run breadth generate first"; return 1; }
+  mkdir -p "$X/breadth"
+  [[ -e $X/breadth/rounds ]] || ln -s "$(cd "$R/breadth/rounds" && pwd)" "$X/breadth/rounds"
+  eval_sharded "$C/breadth_xval.yaml" breadth_xval "$X" || return 1
+  job xval_asr "$PY" scripts/mean_variance/attack_success.py --results-root "$X" --experiments breadth \
+      --jobs "$jobs" || return 1
+  job xval_compare "$PY" scripts/mean_variance/compare_xval.py --results-root "$X" --out "$X/figures" || return 1
+  sed -n '/^== verdicts/,/^$/p' "$LOGS/xval_compare.log" | sed 's/^/    /'
 }
 
 # attack success rate before / after defence, paired per round; a few MB per experiment
