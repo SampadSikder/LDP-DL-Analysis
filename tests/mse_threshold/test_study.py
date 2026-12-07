@@ -131,6 +131,30 @@ class MseStudyPipeline(unittest.TestCase):
         self.assertEqual(thr['igr'], cand[int(np.argmin(obj['igr']))])
         self.assertEqual(det['thresholds']['mse'], thr['mse'])           # what the select stage froze
         self.assertEqual(det['thresholds']['igr'], thr['igr'])
+        # equal weight per beta: the objective is the mean over betas of the mean within each beta
+        pooled = next(d for d in ms.detectors(self.cfg, self.src, ROOT_NAME, P, 'in_dist', 'fire')
+                      if d.get('variant') == 'pooled_beta__four_features_unscaled')
+        every = st.load_runs(self.cfg, ROOT_NAME, 'utility_validation', P, ['fire'])
+        betas = sorted({round(u.beta, 9) for u in every})
+        self.assertGreater(len(betas), 1)
+        w = ms.run_weights(every, 'beta')
+        self.assertAlmostEqual(float(w.sum()), 1.0)
+        for b in betas:
+            self.assertAlmostEqual(float(sum(x for x, u in zip(w, every) if round(u.beta, 9) == b)), 1 / len(betas))
+        escores = [scorer.logits(pooled, u) for u in every]
+        thr_b, obj_b, cand_b = ms.select(escores, every, 'beta')
+        thr_r, obj_r, _ = ms.select(escores, every, 'run')
+        for i in list(range(0, len(cand_b), 53)) + [len(cand_b) - 1]:
+            flags = [refbeta.decide(s, cand_b[i]) for s in escores]
+            if any(f.all() for f in flags):
+                continue
+            per_beta = [np.mean([ms.mse_target(u, f) for u, f in zip(every, flags) if round(u.beta, 9) == b])
+                        for b in betas]
+            self._close(obj_b['mse'][i], np.mean(per_beta))
+            self._close(obj_r['mse'][i], np.mean([ms.mse_target(u, f) for u, f in zip(every, flags)]))
+        self.assertEqual(thr_b['mse'], cand_b[int(np.argmin(obj_b['mse']))])
+        self.assertEqual(pooled['thresholds']['mse_beta_equal'], thr_b['mse'])
+        self.assertEqual(pooled['thresholds']['mse_all_beta'], thr_r['mse'])
         with self.assertRaises(RuntimeError):                            # a test run cannot select a threshold
             held = st.load_runs(self.cfg, ROOT_NAME, 'heldout_test', P, ['fire'])[:1]
             ms._select(det, held, scorer, os.path.join(self.tmp, 'nope'), {'variant': 'x'})
@@ -139,7 +163,7 @@ class MseStudyPipeline(unittest.TestCase):
         held = {int(r['seed']) for r in ms.plan(self.cfg) if r['role'] == 'heldout_test'}
         for variant, cals in ms.MSE_MODELS.items():
             for kind in ('in_dist', 'cross'):
-                for cal in ('source_beta', 'all_beta'):
+                for cal in ms.CALIBRATIONS:
                     d = ms.threshold_dir(self.cfg, variant, ROOT_NAME, kind, 'emoji', P, cal)
                     for objective in ms.OBJECTIVES:
                         path = os.path.join(d, f'threshold_{objective}.json')
@@ -154,11 +178,15 @@ class MseStudyPipeline(unittest.TestCase):
                         if kind == 'cross':
                             self.assertNotIn('emoji', {r['dataset_type'] for r in rec['utility_validation_runs']})
                         self.assertIn('source_study', rec['model']['checkpoint'])
-                        # the MSE threshold is at least as good on its own objective as the IGR threshold
+                        # the MSE threshold is at least as good on its own objective as the IGR threshold,
+                        # weighted as the calibration weights the runs
                         other = st._read(os.path.join(d, 'threshold_igr.json'))
                         mine = st._read(os.path.join(d, 'threshold_mse.json'))
-                        self.assertLessEqual(mine['validation_mean_mse_target'], other['validation_mean_mse_target'])
-                        self.assertLessEqual(other['validation_mean_igr2'], mine['validation_mean_igr2'])
+                        self.assertLessEqual(mine['validation_objective']['mse'], other['validation_objective']['mse'])
+                        self.assertLessEqual(other['validation_objective']['igr'], mine['validation_objective']['igr'])
+                        self.assertEqual(rec['calibration_weighting'], ms.WEIGHTING[ms.CALIBRATIONS[cal][2]])
+                        if cal != 'beta_equal':
+                            self._close(mine['validation_objective']['mse'], mine['validation_mean_mse_target'])
 
     def test_scores_and_tables(self):
         df = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
@@ -166,7 +194,8 @@ class MseStudyPipeline(unittest.TestCase):
         for model, rules in (('fixed_beta_4f_unscaled', {'f1', 'utility', 'mse', 'igr'}),
                              ('fixed_beta_3f_unscaled', {'f1', 'utility', 'mse', 'igr'}),
                              ('pooled_beta_4f_unscaled', {'fixed_p0.5', 'f1', 'utility', 'utility_all_beta', 'mse', 'igr',
-                                                          'mse_all_beta', 'igr_all_beta'}),
+                                                          'mse_all_beta', 'igr_all_beta', 'mse_beta_equal',
+                                                          'igr_beta_equal'}),
                              ('pooled_beta', {'fixed_p0.5', 'fixed_prior', 'utility', 'utility_all_beta'})):
             for kind in ('in_dist', 'cross'):
                 self.assertEqual(set(df[(df.model == model) & (df.kind == kind)].threshold_rule), rules, model)

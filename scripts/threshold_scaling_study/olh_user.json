@@ -1,0 +1,24 @@
+{
+  "roots": {
+    "olh_user_mga-a": {
+      "attack": "mga-a",
+      "source_beta": 0.05,
+      "protocols": [
+        "OLH_User"
+      ],
+      "reused_models": false
+    },
+    "olh_user_apa": {
+      "attack": "apa",
+      "source_beta": 0.05,
+      "protocols": [
+        "OLH_User"
+      ],
+      "reused_models": false
+    }
+  },
+  "trained_variants": [
+    "fixed_beta__four_features_unscaled",
+    "pooled_beta__four_features_unscaled"
+  ]
+}
