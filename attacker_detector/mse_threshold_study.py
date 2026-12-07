@@ -17,7 +17,8 @@ directory), read only and identified by their sha256. Every model here has NO pe
   fixed_beta__three_features_unscaled    the same without excess_share
   pooled_beta__four_features_unscaled    four features, trained on every beta of the sweep
 Each gets two new frozen thresholds, selected on the same utility-validation runs (source beta; the pooled
-model also on every config of the sweep):
+model also on every config of the sweep, once with every run counting once and once with every beta
+counting once, CALIBRATIONS):
   threshold_mse.json   lowest mean target-item MSE
   threshold_igr.json   lowest mean IGR^2 (the earlier objective, as the like-for-like partner)
 
@@ -26,7 +27,9 @@ keep (they kept the sum over the targets, all IGR needs). So the utility-validat
 simulated again here from the same designs and seeds (same true items and targets, fresh LDP noise) and
 stored with those bits. Every model of the source study is scored on these held-out users too, at the
 thresholds that study froze, so that its best IGR-cut-off version can be shown as a reference on the same
-users.
+users. A source whose runs were stored with the per-target support (every threshold and scaling run since
+this study, e.g. the OLH-User run) lends them instead: they are linked, not simulated again
+(link_source_runs; run directories created since then).
 
 Nothing of a test run (labels, beta, targets, MSE, IGR) enters a threshold. Everything is written below
 one new run directory; the source run directory and older result folders are only read.
@@ -50,12 +53,30 @@ ROOT = st.ROOT
 MARKER = 'study_config.json'
 ROLES = ('utility_validation', 'heldout_test')
 ALL = st.ALL_BETA_DIR
+# calibration name -> (threshold subdirectory, suffix of the rule name, how the runs are weighted, population)
+CALIBRATIONS = {
+    'source_beta': ('', '', 'run', 'utility-validation runs at the source beta'),
+    'all_beta': (ALL, '_all_beta', 'run',
+                 'one utility-validation run of every config of the sweep (every beta); every run counts once'),
+    'beta_equal': ('beta_equal_calibration', '_beta_equal', 'beta',
+                   'one utility-validation run of every config of the sweep (every beta); the objective is averaged '
+                   'within each beta first, then every beta counts once'),
+}
+WEIGHTING = {
+    'run': 'every utility-validation run counts once. The target-item MSE is in frequency units and is not '
+           'divided by beta: a run with more leftover gain or more LDP noise weighs more. IGR is divided by '
+           'beta * r, so a run at a small beta weighs more there.',
+    'beta': 'mean of the objective within each beta first, then every beta counts once, whatever its number of '
+            'runs (nine of the fourteen runs of a sweep are at the source beta). The target-item MSE is in '
+            'frequency units and is not divided by beta; IGR is divided by beta * r.',
+}
 # source-study variant -> calibration populations of its new thresholds
 MSE_MODELS = {
     'fixed_beta__four_features_unscaled': ['source_beta'],
     'fixed_beta__three_features_unscaled': ['source_beta'],
-    'pooled_beta__four_features_unscaled': ['source_beta', 'all_beta'],
+    'pooled_beta__four_features_unscaled': ['source_beta', 'all_beta', 'beta_equal'],
 }
+RULES = [o + CALIBRATIONS[c][1] for c in CALIBRATIONS for o in ('mse', 'igr')]
 OBJECTIVES = {
     'mse': 'mean over utility-validation runs of the mean squared error of the r target items, '
            '(f_hat_t - f_t)^2, after removing the flagged users',
@@ -107,26 +128,38 @@ def prefix_objectives(u, order):
     return {'mse': mse, 'igr': igr * igr}
 
 
-def select(score_list, runs):
-    """Thresholds with the lowest mean target-item MSE and with the lowest mean IGR^2 over the runs, from the
-    same candidates as attacker_detector.utility_threshold (every distinct pooled score boundary plus
-    flag-none; flag-all excluded; ties -> the higher threshold). Returns {'mse': thr, 'igr': thr}, the
-    objective arrays and the candidates."""
+def run_weights(runs, weighting='run'):
+    """Weight of each run in the objective: 'run' = every run counts once; 'beta' = the runs of one beta share
+    one unit, so every beta counts once. The weights sum to 1."""
+    if weighting == 'run':
+        return np.full(len(runs), 1.0 / len(runs))
+    if weighting != 'beta':
+        raise ValueError(f'unknown weighting {weighting!r}')
+    betas = [round(float(u.beta), 9) for u in runs]
+    per_beta = {b: betas.count(b) for b in set(betas)}
+    return np.array([1.0 / (len(per_beta) * per_beta[b]) for b in betas])
+
+
+def select(score_list, runs, weighting='run'):
+    """Thresholds with the lowest weighted mean target-item MSE and with the lowest weighted mean IGR^2 over
+    the runs (run_weights), from the same candidates as attacker_detector.utility_threshold (every distinct
+    pooled score boundary plus flag-none; flag-all excluded; ties -> the higher threshold). Returns
+    {'mse': thr, 'igr': thr}, the objective arrays and the candidates."""
     if not runs or len(score_list) != len(runs):
         raise ValueError('need one score array per utility-validation run')
     for s, u in zip(score_list, runs):
         if len(s) != u.n or not np.isfinite(s).all():
             raise ValueError('scores must be finite and one per user of the run')
     cand = ut.candidate_thresholds(score_list)
-    tot = {k: np.zeros(len(cand)) for k in OBJECTIVES}
-    for s, u in zip(score_list, runs):
+    w = run_weights(runs, weighting)
+    obj = {k: np.zeros(len(cand)) for k in OBJECTIVES}
+    for s, u, wi in zip(score_list, runs, w):
         s = np.asarray(s, dtype=np.float64)
         order = np.argsort(-s, kind='stable')
         k = np.searchsorted(-s[order], -cand, side='left')         # users with score > threshold
         for name, v in prefix_objectives(u, order).items():
             v = v[k]
-            tot[name] += np.where(np.isnan(v), np.inf, v)
-    obj = {name: v / len(runs) for name, v in tot.items()}
+            obj[name] += wi * np.where(np.isnan(v), np.inf, v)
     return {name: float(cand[int(np.argmin(v))]) for name, v in obj.items()}, obj, cand
 
 
@@ -174,11 +207,14 @@ def cmd_init(args):
         raise SystemExit('the run directory must not lie inside the source run directory')
     src = st.load_cfg(source)
     problems, models = [], {}
-    for variant in MSE_MODELS:
-        if variant not in src['trained_variants']:
-            problems.append(f'{source} has no variant {variant}; add it there first (scripts/'
-                            f'run_threshold_scaling_study.sh extend ...)')
-            continue
+    # a source trained for a subset (e.g. the OLH-User run: four-feature models only) gives that subset;
+    # one of the four-feature models must be there
+    mse_models = {v: c for v, c in MSE_MODELS.items() if v in src['trained_variants']}
+    skipped = [v for v in MSE_MODELS if v not in mse_models]
+    if not set(mse_models) & {'fixed_beta__four_features_unscaled', 'pooled_beta__four_features_unscaled'}:
+        problems.append(f'{source} has neither four-feature unscaled variant; add them there first (scripts/'
+                        f'run_threshold_scaling_study.sh extend ...)')
+    for variant in mse_models:
         for root, rc in src['roots'].items():
             for P in rc['protocols']:
                 for D in st.DATASETS:
@@ -207,10 +243,12 @@ def cmd_init(args):
            'source_study': {'created': src.get('created'), 'git': src.get('git'),
                             'extensions': src.get('extensions', []),
                             'trained_variants': list(src['trained_variants'])},
-           'roots': src['roots'], 'mse_models': MSE_MODELS, 'models_sha256': models,
+           'roots': src['roots'], 'mse_models': mse_models, 'variants_not_in_source': skipped,
+           'models_sha256': models,
            # st.plan reads these three; no model is trained here, so no training run is planned
            'trained_variants': {}, 'pooled_all_beta_calibration': True, 'base_seed': src.get('base_seed', 42),
            'heldout_baselines': list(args.baselines), 'objectives': OBJECTIVES, 'search': ut.SEARCH,
+           'reuse_source_runs': True,
            'write_paths': {k: os.path.join(run_dir, k) for k in
                            ('simulated_runs', 'thresholds', 'scores', 'comparison', 'logs')}}
     os.makedirs(run_dir)
@@ -218,6 +256,8 @@ def cmd_init(args):
         os.makedirs(p)
     refbeta._write_json(os.path.join(run_dir, MARKER), cfg)
     say(f'init: {run_dir} created; {len(models)} models of {source} verified (read only); writes go to')
+    if skipped:
+        say(f'    not in the source, left out: {skipped}')
     for k, p in cfg['write_paths'].items():
         say(f'    {k}: {p}')
     return 0
@@ -241,9 +281,40 @@ def cmd_plan(args):
     return 0
 
 
+def link_source_runs(cfg, runs):
+    """Runs the source study already stored with every user's per-target support (and, on held-out runs, the
+    baselines' flags this study needs) are linked here instead of simulated again: same design, seed and
+    users. Only for run directories created with reuse_source_runs (the earlier ones re-simulated)."""
+    if not cfg.get('reuse_source_runs'):
+        return 0
+    src = source_cfg(cfg)
+    linked = 0
+    for run in runs:
+        dst, path = st.run_path(cfg, run), st.run_path(src, run)
+        if os.path.exists(dst) or not os.path.exists(path):
+            continue
+        u = st.StudyRun.load(path)
+        need = set(cfg['heldout_baselines']) if run['role'] == 'heldout_test' else set()
+        if u.targets is None or int(u.run['seed']) != int(run['seed']) or u.run['role'] != run['role'] \
+                or not need <= set(u.flags):
+            continue
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        try:
+            os.link(path, dst)
+        except OSError:
+            import shutil
+            shutil.copy2(path, dst)
+        linked += 1
+    return linked
+
+
 def cmd_simulate(args):
     cfg = load_cfg(args.run_dir)
-    return st.simulate_runs(cfg, plan(cfg), args)
+    runs = plan(cfg)
+    n = link_source_runs(cfg, runs[args.shard::args.num_shards])
+    if n:
+        say(f"simulate shard {args.shard}: {n} runs linked from the source study {cfg['source_run_dir']}")
+    return st.simulate_runs(cfg, runs, args)
 
 
 # ------------------------------------------------------------------------------------------
@@ -252,21 +323,46 @@ def cmd_simulate(args):
 
 def threshold_dir(cfg, variant, root, kind, dataset, protocol, calibration='source_beta'):
     d = os.path.join(cfg['run_dir'], 'thresholds', variant, root, kind, st.cell(dataset, protocol, kind))
-    return d if calibration == 'source_beta' else os.path.join(d, ALL)
+    sub = CALIBRATIONS[calibration][0]
+    return os.path.join(d, sub) if sub else d
+
+
+def rule_name(objective, calibration):
+    return objective + CALIBRATIONS[calibration][1]
+
+
+def calibrations(cfg):
+    """variant -> calibrations of its new thresholds: the run directory's list plus any the code gained since
+    init (a finished run gets them with the select, score and table stages). Records an extension in cfg
+    and in study_config.json when something was added."""
+    have = cfg.setdefault('mse_models', {})
+    added = {}
+    for variant, cals in MSE_MODELS.items():
+        new = [c for c in cals if c not in have.get(variant, [])]
+        if new and variant in have:
+            have[variant] = have[variant] + new
+            added[variant] = new
+    if added:
+        cfg.setdefault('extensions', []).append({'added': time.strftime('%F %T'), 'git': st._git(),
+                                                 'calibrations': added})
+        refbeta._write_json(os.path.join(cfg['run_dir'], MARKER), {k: v for k, v in cfg.items() if k != 'run_dir'})
+        say(f"calibrations added to {cfg['run_dir']}: {added}")
+    return have
 
 
 def detectors(cfg, src, root, protocol, kind, dataset):
     """Every model of the source study on a cell. Thresholds: the ones that study froze (its rule names) and,
-    for the models of this study, 'mse' / 'igr' (source-beta calibration) and 'mse_all_beta' / 'igr_all_beta'."""
+    for the models of this study, 'mse' / 'igr' per calibration (rule_name: 'mse', 'mse_all_beta',
+    'mse_beta_equal', ...)."""
     out = []
     for det in st.detectors(src, root, protocol, kind, dataset):
         thr = dict(det['thresholds'])
-        for calibration in cfg['mse_models'].get(det.get('variant'), []):
+        for calibration in cfg.get('mse_models', {}).get(det.get('variant'), []):
             d = threshold_dir(cfg, det['variant'], root, kind, dataset, protocol, calibration)
             for objective in OBJECTIVES:
                 t = st._thr(d, f'threshold_{objective}.json')
                 if t is not None:
-                    thr[objective if calibration == 'source_beta' else f'{objective}_all_beta'] = t
+                    thr[rule_name(objective, calibration)] = t
         out.append(dict(det, thresholds=thr))
     return out
 
@@ -282,19 +378,20 @@ def _check_sha(cfg, det, root, kind, dataset, protocol, scorer):
 # threshold selection (utility-validation runs only)
 # ------------------------------------------------------------------------------------------
 
-def _select(det, runs, scorer, out_dir, extra):
+def _select(det, runs, scorer, out_dir, extra, weighting='run'):
     """Both thresholds of one model on one calibration population -> threshold_mse.json, threshold_igr.json."""
     for u in runs:      # the selection never sees a test run
         if u.run['role'] != 'utility_validation' or int(u.run['replicate']) < ut.REPLICATE_OFFSET:
             raise RuntimeError('only utility-validation runs may select a threshold')
     scores = [scorer.logits(det, u) for u in runs]
-    thr, _, cand = select(scores, runs)
+    thr, obj, cand = select(scores, runs, weighting)
     ref = {name: summarize(t, scores, runs)
            for name, t in [('no_defense', np.inf)] + [(f'at_{k}', v) for k, v in det['thresholds'].items()
-                                                      if k not in ('mse', 'igr', 'mse_all_beta', 'igr_all_beta')]}
+                                                      if k not in RULES]}
     betas = sorted({round(u.beta, 9) for u in runs})
     recs = {}
     for objective, t in thr.items():
+        i = int(np.argmin(obj[objective]))                     # the chosen candidate
         rec = {'variant': extra['variant'], 'threshold_kind': objective,
                'model': {'type': 'ft_transformer', 'checkpoint': os.path.relpath(os.path.join(det['dir'], 'model.pt'), ROOT),
                          'checkpoint_sha256': scorer.sha(det), 'features': det['features'],
@@ -307,10 +404,9 @@ def _select(det, runs, scorer, out_dir, extra):
                'calibration_betas': betas,
                'calibration_runs_per_beta': {f'{b:g}': int(sum(math.isclose(u.beta, b, abs_tol=1e-9) for u in runs))
                                              for b in betas},
-               'calibration_weighting': 'every utility-validation run counts once. The target-item MSE is in '
-                                        'frequency units and is not divided by beta: a run with more leftover '
-                                        'gain or more LDP noise weighs more. IGR is divided by beta * r, so a '
-                                        'run at a small beta weighs more there.',
+               'calibration_weighting': WEIGHTING[weighting], 'run_weights': [float(x) for x in run_weights(runs, weighting)],
+               # both objectives at this threshold, weighted as the selection weighted them
+               'validation_objective': {name: float(v[i]) for name, v in obj.items()},
                'uses_test_information': False,
                'utility_validation_runs': [{'dataset_type': u.run['dataset_type'], 'epsilon': u.run['epsilon'],
                                             'attacker_ratio': u.beta, 'splits': u.run['splits'],
@@ -328,6 +424,7 @@ def cmd_select(args):
     cfg = load_cfg(args.run_dir)
     src = source_cfg(cfg)
     scorer, failed = st.Scorer(st._device(args)), 0
+    cals = calibrations(cfg)
     mine = st.cells(cfg)[args.shard::args.num_shards]
     say(f'select shard {args.shard}/{args.num_shards}: {len(mine)} cells')
     for root, P, D in mine:
@@ -335,22 +432,22 @@ def cmd_select(args):
         for kind in ('in_dist', 'cross'):
             tds = st.train_datasets(kind, D)
             try:
-                pops = {'source_beta': (st.load_runs(cfg, root, 'utility_validation', P, tds, betas=[rc['source_beta']]),
-                                        'utility-validation runs at the source beta'),
-                        'all_beta': (st.load_runs(cfg, root, 'utility_validation', P, tds),
-                                     'one utility-validation run of every config of the sweep (every beta)')}
+                at_source = st.load_runs(cfg, root, 'utility_validation', P, tds, betas=[rc['source_beta']])
+                every = st.load_runs(cfg, root, 'utility_validation', P, tds)
+                pops = {c: (at_source if c == 'source_beta' else every, CALIBRATIONS[c][3]) for c in CALIBRATIONS}
                 base = {'root': root, 'attack': rc['attack'], 'protocol': P,
                         'training_method': 'none' if kind == 'in_dist' else 'cross', 'train_datasets': tds,
                         'test_dataset': D, 'source_beta': rc['source_beta']}
                 for det in detectors(cfg, src, root, P, kind, D):
-                    for calibration in cfg['mse_models'].get(det.get('variant'), []):
+                    for calibration in cals.get(det.get('variant'), []):
                         out = threshold_dir(cfg, det['variant'], root, kind, D, P, calibration)
                         if all(os.path.exists(os.path.join(out, f'threshold_{o}.json')) for o in OBJECTIVES):
                             continue
                         runs, pop = pops[calibration]
                         recs = _select(det, runs, scorer, out, {**base, 'variant': det['variant'],
                                                                 'calibration': calibration,
-                                                                'calibration_population': pop})
+                                                                'calibration_population': pop},
+                                       CALIBRATIONS[calibration][2])
                         _check_sha(cfg, det, root, kind, D, P, scorer)
                         m, g = recs['mse'], recs['igr']
                         say(f"{os.path.relpath(out, cfg['run_dir'])}: MSE cut-off logit > {m['threshold']} "
@@ -383,8 +480,8 @@ def cmd_score(args):
             dets = {kind: detectors(cfg, src, root, P, kind, D) for kind in ('in_dist', 'cross')}
             for kind, lst in dets.items():
                 have = {d.get('variant'): d['thresholds'] for d in lst}
-                for variant, cals in cfg['mse_models'].items():
-                    need = {'mse', 'igr'} | ({'mse_all_beta', 'igr_all_beta'} if 'all_beta' in cals else set())
+                for variant, vcals in calibrations(cfg).items():
+                    need = {rule_name(o, c) for c in vcals for o in OBJECTIVES}
                     if not need <= set(have.get(variant, {})):
                         raise RuntimeError(f'{variant} {kind}: thresholds {sorted(need - set(have.get(variant, {})))} '
                                            f'are missing; run the select stage first')

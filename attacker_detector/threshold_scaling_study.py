@@ -305,9 +305,12 @@ def cmd_init(args):
     problems, roots = [], {}
     for name, spec in roots_spec.items():
         rc = dict(spec)
+        # reused_models false: a root with no earlier checkpoints (e.g. a protocol no earlier study covered);
+        # only the variants trained here are scored on it
+        reuse = rc.setdefault('reused_models', True)
         rc.setdefault('pooled_dir', _first_dir(os.path.join(results, 'archive', f'{name}_v3f'),
-                                               os.path.join(results, f'{name}_v3f')))
-        rc.setdefault('fixed_beta_dir', _first_dir(os.path.join(results, f'{name}_bfix')))
+                                               os.path.join(results, f'{name}_v3f')) if reuse else None)
+        rc.setdefault('fixed_beta_dir', _first_dir(os.path.join(results, f'{name}_bfix')) if reuse else None)
         rc['pooled_dirs'] = {}
         for P, src in (rc.get('pooled_from') or {}).items():
             rc['pooled_dirs'][P] = _first_dir(os.path.join(results, 'archive', f'{src}_v3f'),
@@ -316,7 +319,7 @@ def cmd_init(args):
                 problems.append(f'{name} {P}: no pooled results of {src} (looked in {results}/archive/{src}_v3f, '
                                 f'{results}/{src}_v3f)')
         for which in ('pooled_dir', 'fixed_beta_dir'):
-            if not rc[which] and (which == 'fixed_beta_dir' or set(rc['protocols']) - set(rc['pooled_dirs'])):
+            if reuse and not rc[which] and (which == 'fixed_beta_dir' or set(rc['protocols']) - set(rc['pooled_dirs'])):
                 problems.append(f'{name}: no {which} (looked in {results}/archive/{name}_v3f, {results}/{name}_v3f, '
                                 f'{results}/{name}_bfix)')
         rc['design'], rc['v3_norm'], rc['checkpoints'] = {}, {}, {}

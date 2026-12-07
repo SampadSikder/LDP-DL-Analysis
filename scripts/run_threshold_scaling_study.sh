@@ -49,7 +49,7 @@
 # Env: PY, GPUS (default "2"), JOBS (default 4), SHARDS (default 8), PROC (default 4),
 #      ROOTS (default "oat_v3_n500k oat_apa_n500k"), BASELINES (default "diffstats"; "diffstats fiad" adds
 #      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), SKIP_TESTS=1.
-#      Tests only: STUDY_RESULTS, STUDY_CONFIG.
+#      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 

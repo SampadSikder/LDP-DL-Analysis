@@ -14,6 +14,10 @@
 # only read. An interrupted invocation is continued with RESUME=<its run directory> and the remaining
 # stages (finished runs and thresholds are skipped):
 #   RESUME=results/mse_threshold_study bash scripts/run_mse_threshold_study.sh simulate select score table pack
+# A calibration the code gained after a run finished (CALIBRATIONS in the module, e.g. equal weight per
+# beta) is added to that run the same way: select writes only the missing thresholds, score and table
+# redo every cell:
+#   RESUME=results/mse_threshold_study bash scripts/run_mse_threshold_study.sh check select score table pack
 #
 # Stages (`all` = check init plan simulate select score table pack):
 #   check     unit tests of this study and of IGR (CPU, a few minutes)
@@ -23,7 +27,9 @@
 #   simulate  the utility-validation and held-out runs, once (588 runs for both roots), stored with each
 #             user's support on every target item; SHARDS processes x PROC threads; Diffstats is flagged
 #             on the held-out runs
-#   select    per model: the MSE threshold and the IGR threshold on the same utility-validation runs
+#   select    per model: the MSE threshold and the IGR threshold on the same utility-validation runs (the
+#             pooled model: at the source beta, on every beta with every run counting once, and on every
+#             beta with every beta counting once)
 #   score     every model of SOURCE at its frozen thresholds and at the new ones, on the held-out runs
 #   table     <run directory>/comparison/{side_by_side,in_dist,cross}/
 #   pack      results/<RUN_NAME>.tar.gz without the simulated runs

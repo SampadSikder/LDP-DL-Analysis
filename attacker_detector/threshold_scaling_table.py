@@ -236,25 +236,40 @@ def baseline_check(cfg, side):
         j[f'{c}_diff'] = pd.to_numeric(j[f'{c}_resimulated'], errors='coerce') - pd.to_numeric(j[f'{c}_study'], errors='coerce')
     j.to_csv(os.path.join(side, 'baseline_resimulation_check.csv'), index=False)
     added = sorted(set(extra.model) - set(main.model))
-    same = j[j.model.isin(['no_defense', 'oracle'])]
-    identical = len(same) > 0 and bool((same.igr_diff.abs() < 1e-12).all()) and bool((same.f1_diff.abs() < 1e-12).all())
+    agree = (j.igr_diff.abs() < 1e-12) & (j.f1_diff.abs() < 1e-12)
     lines = [f"- {', '.join(added) or 'No baseline'} was added after the simulation: the report matrix of a stored "
              'run is not kept, so each held-out run was simulated again for it (same design and seed: same true '
-             f'items, same target set, same users fake; {extra.seed.nunique()} runs).']
-    if identical:
-        lines.append('- The second simulation reproduced the stored runs exactly: no removal and perfect removal '
-                     'give the same numbers on both (|difference| below 1e-12 on every run, '
-                     'baseline_resimulation_check.csv). The rows added here are therefore on the same reports as '
-                     'every other row of the tables.')
-    else:
-        lines.append("- The LDP noise was drawn again, so the rows added here are on the same users but not on the "
-                     "same reports as the rest of the tables; their \"no removal\" reference in the tables is the "
-                     "study's own simulation.")
-        none = j[j.model == 'no_defense']
-        if len(none):
-            lines.append(f'- The two simulations of a run, without removal: |IGR difference| has median '
-                         f'{none.igr_diff.abs().median():.3f} and maximum {none.igr_diff.abs().max():.3f} over '
-                         f'{len(none)} runs (baseline_resimulation_check.csv).')
+             f'items, same target set, same users fake; {len(extra.drop_duplicates(keys[:-1]))} runs).']
+    gen, none = j[j.model == 'oracle'], j[j.model == 'no_defense']
+    if len(gen):
+        ok = int(agree[gen.index].sum())
+        lines.append(f'- Perfect removal keeps the genuine reports only, and it came out identical on {ok} of '
+                     f'{len(gen)} runs' + (': the genuine half of a run is reproduced exactly '
+                                           '(baseline_resimulation_check.csv).' if ok == len(gen) else '.'))
+    if len(none):
+        a = agree[none.index]
+        ok = int(a.sum())
+        if ok == len(none):
+            lines.append(f'- Without removal, which adds the attack\'s own reports, the two simulations agree on all '
+                         f'{len(none)} runs as well. The rows added here are therefore on the same reports as every '
+                         'other row of the tables.')
+        else:
+            off = none[~a]
+            where = ', '.join(f'{r}/{p} ({n} of {len(none[(none.root == r) & (none.protocol == p)])})'
+                              for (r, p), n in off.groupby(['root', 'protocol']).size().items())
+            rel = (off.igr_diff.abs() / pd.to_numeric(off.igr_study, errors='coerce').abs().replace(0, np.nan)
+                   ).dropna()
+            lines.append(f'- Without removal, which adds the attack\'s own reports, the two simulations agree on '
+                         f'{ok} of {len(none)} runs and differ on {len(off)}: {where}. The crafted reports of those '
+                         'attacks draw randomness that the design and its seed do not fix.')
+            share = (f'a median {rel.median() * 100:.1f}% and at most {rel.max() * 100:.1f}% of the run\'s own IGR '
+                     if len(rel) else '')
+            lines.append(f'- Where they differ, the |IGR difference| is {share}(median '
+                         f'{off.igr_diff.abs().median():.3f}, '
+                         f'maximum {off.igr_diff.abs().max():.3f}; baseline_resimulation_check.csv). A detector added '
+                         'here therefore sees the genuine reports of the study\'s own simulation and, on those runs, '
+                         'a fresh draw of the attack\'s reports; its "no removal" reference in the tables is the '
+                         'study\'s own simulation.')
     for m in sorted(set(j.model) - {'no_defense', 'oracle'}):
         x = j[j.model == m]
         lines.append(f'- {m} ran on both simulations: |F1 difference| median {x.f1_diff.abs().median():.3f}, maximum '

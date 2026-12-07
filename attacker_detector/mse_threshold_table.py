@@ -36,6 +36,8 @@ VARIANTS = [
     ('Fixed beta, 3 features + IGR threshold', 'fixed_beta_3f_unscaled', 'igr'),
     ('Pooled beta + MSE threshold, all-beta calibration', 'pooled_beta_4f_unscaled', 'mse_all_beta'),
     ('Pooled beta + IGR threshold, all-beta calibration', 'pooled_beta_4f_unscaled', 'igr_all_beta'),
+    ('Pooled beta + MSE threshold, equal-weight-per-beta calibration', 'pooled_beta_4f_unscaled', 'mse_beta_equal'),
+    ('Pooled beta + IGR threshold, equal-weight-per-beta calibration', 'pooled_beta_4f_unscaled', 'igr_beta_equal'),
     ('Pooled beta + validation-F1 threshold', 'pooled_beta_4f_unscaled', 'f1'),
     ('Diffstats', 'diffstats', ''),
     ('FIAD', 'fiad', ''),
@@ -65,6 +67,12 @@ PAIRS = [
      'Fixed beta, 3 features + IGR threshold', 'Fixed beta, 3 features + MSE threshold'),
     ('calibration runs of the pooled-beta MSE threshold: source beta -> every beta', 'Pooled beta + MSE threshold',
      'Pooled beta + MSE threshold, all-beta calibration'),
+    ('weighting of the every-beta calibration of the pooled-beta MSE threshold: every run once -> every beta once',
+     'Pooled beta + MSE threshold, all-beta calibration',
+     'Pooled beta + MSE threshold, equal-weight-per-beta calibration'),
+    ('objective of the threshold on the same pooled-beta checkpoint, every beta weighted once: IGR -> MSE',
+     'Pooled beta + IGR threshold, equal-weight-per-beta calibration',
+     'Pooled beta + MSE threshold, equal-weight-per-beta calibration'),
 ]
 METRICS = ['f1', 'recall', 'precision', 'fpr', 'mse_target', 'igr', 'igr2']
 F1_TOL, REL = 0.01, 0.10       # what counts as a change in the verdicts (relative for MSE and IGR^2)
@@ -246,7 +254,13 @@ def build(cfg):
            'most there. With the source-beta calibration every run is at beta = 0.05 and the two objectives differ '
            'in how the items are combined (sum of the errors for IGR, each item squared for MSE).',
            '- The pooled-beta model was trained on six betas; its primary thresholds are calibrated at beta = 0.05 '
-           'only, like the fixed-beta models. The all-beta rows use one run of every config.',
+           'only, like the fixed-beta models. The all-beta rows use one run of every config, every run counting '
+           'once (nine of the fourteen are at beta = 0.05). The equal-weight-per-beta rows use the same runs with '
+           'the objective averaged within each beta first, so that every beta counts once.',
+           '- A frozen threshold that holds across the six test betas shows that one cut-off works over the tested '
+           'range. It is not a transfer to an unseen beta: the pooled model saw every beta in training and, for the '
+           'every-beta calibrations, in calibration. The fixed-beta models are the unseen-beta case for every test '
+           'beta other than 0.05 (trained and calibrated at 0.05 only).',
            '- HST_Server has no APA: it is listed under MGA-A only.',
            f"- Baselines on the held-out runs: {', '.join(cfg.get('heldout_baselines', [])) or 'none'}. A baseline "
            'missing from a table failed on that run (see logs).', '']
