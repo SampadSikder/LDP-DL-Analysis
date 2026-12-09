@@ -1,0 +1,30 @@
+{
+  "roots": {
+    "oat_higheps_mga-a_n500k": {
+      "attack": "mga-a",
+      "source_beta": 0.05,
+      "protocols": [
+        "OUE",
+        "HST_User",
+        "OLH_User",
+        "OLH_Server",
+        "HST_Server"
+      ],
+      "reused_models": false
+    },
+    "oat_higheps_apa_n500k": {
+      "attack": "apa",
+      "source_beta": 0.05,
+      "protocols": [
+        "OUE",
+        "HST_User",
+        "OLH_User",
+        "OLH_Server"
+      ],
+      "reused_models": false
+    }
+  },
+  "trained_variants": [
+    "fixed_beta__four_features_unscaled"
+  ]
+}

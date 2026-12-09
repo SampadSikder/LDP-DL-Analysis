@@ -16,6 +16,15 @@ joblib.Parallel(n_jobs=1) is a loop (or, with n_jobs > 1, a process pool over
 chunks). The cleaned frequency estimate and the printed metrics are left out --
 fiad_detect returns the flagged users and the caller scores them against the
 labels.
+
+One deliberate change: users are put into mining chunks in a random order
+(seeded). Our generators stack the fake users after the genuine ones, so in
+row order the last chunk holds only fake users; at r' close to r an itemset
+of targets then passes min_support = q inside that chunk although its share of
+the whole population is far below q, every target itemset turns abnormal, and
+FIAD flags every user supporting >= 4 targets (26-84 % of all users at r' = 8,
+r = 10). Shuffling makes each chunk a random sample, which is what the
+per-chunk support stands in for.
 """
 
 import math
@@ -38,15 +47,18 @@ def _mine_chunk(chunk, min_support, max_len):
                     use_colnames=True, max_len=max_len)
 
 
-def _frequent_itemsets(support, min_support, max_len, chunk_size, n_jobs=1):
+def _frequent_itemsets(support, min_support, max_len, chunk_size, n_jobs=1, order=None):
     """fpgrowth on each chunk of users, n_jobs chunks at a time.
 
     upstream: an itemset's support is its frequency within the chunk it was
     mined from, yet it is compared with tau_z / n for the whole population, and
     the same itemset can come back from several chunks. Chunks are mined
     independently and concatenated in order, so n_jobs does not change the result.
+    order: the users in the order they are cut into chunks (default: row order).
     """
-    chunks = [(support[start:start + chunk_size], min_support, max_len)
+    if order is None:
+        order = np.arange(support.shape[0])
+    chunks = [(support[np.sort(order[start:start + chunk_size])], min_support, max_len)
               for start in range(0, support.shape[0], chunk_size)]
     if n_jobs > 1 and len(chunks) > 1:
         with Pool(processes=min(n_jobs, len(chunks))) as pool:
@@ -77,7 +89,8 @@ def _tau_betainc(z, n, q, eta):
     return int(taus[hits[0]]) if len(hits) else None
 
 
-def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jobs=1):
+def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jobs=1,
+                shuffle_seed=0):
     """Users FIAD flags as fake in one LDP run.
 
     :param support: (n, d) support matrix; entries > 0 count as support (HST
@@ -85,6 +98,8 @@ def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jo
     :param protocol: OUE, OLH_User / OLH_Server, HST_User / HST_Server
     :param eta: false-positive bound per itemset (upstream default 0.1)
     :param n_jobs: processes mining chunks in parallel (upstream: 1)
+    :param shuffle_seed: seed of the random order users are cut into mining
+        chunks in; None keeps row order (upstream, see the module docstring)
     :return: sorted indices of the flagged users
     """
     support = support if support.dtype == bool else support > 0
@@ -109,7 +124,8 @@ def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jo
 
     # upstream: min_support is q, the probability a genuine report supports
     # an item it does not hold
-    itemsets = _frequent_itemsets(support, q, max_len, chunk_size, n_jobs)
+    order = None if shuffle_seed is None else np.random.default_rng(shuffle_seed).permutation(n)
+    itemsets = _frequent_itemsets(support, q, max_len, chunk_size, n_jobs, order)
 
     taus = {}
     abnormal = set()

@@ -37,7 +37,8 @@
 #             flagged on the held-out runs
 #   fiad      (RESUME only, not part of `all`) FIAD on a new simulation of every held-out run (the stored
 #             runs do not keep the report matrix); Diffstats on the same simulation as a check;
-#             SHARDS processes x PROC threads, finished runs are skipped
+#             SHARDS processes x PROC threads, finished runs are skipped; FIAD_SPLITS="8" limits it to
+#             the held-out runs with those r'
 #   train     the fixed-beta feature variants, one model per root, protocol, dataset and kind
 #             (42 models per variant for both roots); JOBS processes on the GPUs in GPUS
 #   select    utility threshold (mean IGR^2 on utility-validation runs) of the pooled checkpoints and of the
@@ -48,7 +49,7 @@
 #
 # Env: PY, GPUS (default "2"), JOBS (default 4), SHARDS (default 8), PROC (default 4),
 #      ROOTS (default "oat_v3_n500k oat_apa_n500k"), BASELINES (default "diffstats"; "diffstats fiad" adds
-#      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), SKIP_TESTS=1.
+#      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), FIAD_SPLITS (fiad), SKIP_TESTS=1.
 #      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -163,7 +164,7 @@ stage_table () { study table 2>&1 | tee "$RUN_DIR/logs/table.log"; return "${PIP
 
 stage_fiad () {
   say "fiad: held-out runs simulated again for FIAD, $SHARDS shards x $PROC threads (logs: $RUN_DIR/logs/baselines_shard*.log)"
-  shards baselines "$SHARDS" cpu --processors "$PROC" --methods fiad diffstats; local rc=$?
+  shards baselines "$SHARDS" cpu --processors "$PROC" --methods fiad diffstats ${FIAD_SPLITS:+--splits $FIAD_SPLITS}; local rc=$?
   say "fiad: $(find "$RUN_DIR/baseline_runs" -mindepth 3 -name '*.csv' 2>/dev/null | wc -l) runs stored"
   (( rc )) && say "fiad: some runs failed; run the stage again (RESUME=$RUN_DIR), finished runs are skipped"
   return $rc

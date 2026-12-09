@@ -1,0 +1,75 @@
+{
+  "grid": {
+    "betas": [
+      0.1,
+      0.15,
+      0.2
+    ],
+    "epsilons": [
+      0.1,
+      0.2,
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ],
+    "splits": [
+      2,
+      4,
+      6,
+      8
+    ],
+    "default_splits": 4,
+    "default_epsilon": 1.0,
+    "high_epsilon_beta": 0.05,
+    "high_epsilons": [
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ]
+  },
+  "roots": {
+    "oat_v3_n500k": {
+      "attack": "mga-a",
+      "protocols": [
+        "OUE",
+        "HST_User",
+        "OLH_Server",
+        "HST_Server"
+      ],
+      "mse_run_dir": "results/mse_threshold_study",
+      "base_design_dir": "scripts/threshold_scaling_study/reference/designs/oat_v3_n500k"
+    },
+    "oat_apa_n500k": {
+      "attack": "apa",
+      "protocols": [
+        "OUE",
+        "HST_User",
+        "OLH_Server"
+      ],
+      "mse_run_dir": "results/mse_threshold_study",
+      "base_design_dir": "scripts/threshold_scaling_study/reference/designs/oat_apa_n500k"
+    },
+    "olh_user_mga-a": {
+      "attack": "mga-a",
+      "protocols": [
+        "OLH_User"
+      ],
+      "mse_run_dir": "results/olh_user_mse_threshold_study",
+      "base_design_dir": "scripts/threshold_scaling_study/reference/designs/olh_user_mga-a"
+    },
+    "olh_user_apa": {
+      "attack": "apa",
+      "protocols": [
+        "OLH_User"
+      ],
+      "mse_run_dir": "results/olh_user_mse_threshold_study",
+      "base_design_dir": "scripts/threshold_scaling_study/reference/designs/olh_user_apa"
+    }
+  }
+}

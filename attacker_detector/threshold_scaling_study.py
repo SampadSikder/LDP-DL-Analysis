@@ -592,7 +592,8 @@ def cmd_baselines(args):
     a run whose file has every requested method is skipped)."""
     cfg = load_cfg(args.run_dir)
     methods = list(dict.fromkeys(args.methods or ['fiad']))
-    runs = [r for r in plan(cfg) if r['role'] == 'heldout_test']
+    runs = [r for r in plan(cfg) if r['role'] == 'heldout_test'
+            and (not args.splits or int(r['splits']) in args.splits)]
     mine = runs[args.shard::args.num_shards]
     say(f"baselines shard {args.shard}/{args.num_shards}: {', '.join(methods)} on {len(mine)} of {len(runs)} held-out runs")
     failed = 0
@@ -984,6 +985,8 @@ def main(argv=None):
     ap.add_argument('--variants', nargs='+', help='extend: trained variants to add (default: all it lacks)')
     ap.add_argument('--methods', nargs='+', choices=['fiad', 'diffstats'],
                     help='baselines: detectors to run on new simulations of the held-out runs (default: fiad)')
+    ap.add_argument('--splits', nargs='+', type=int,
+                    help="baselines: only the held-out runs with these r' (default: all)")
     ap.add_argument('--shard', type=int, default=0)
     ap.add_argument('--num-shards', type=int, default=1)
     ap.add_argument('--processors', type=int, default=4)

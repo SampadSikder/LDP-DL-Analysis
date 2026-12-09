@@ -1,0 +1,210 @@
+{
+  "design": "oat",
+  "attack": "mga-a",
+  "feature_set": "v2",
+  "feature_names": [
+    "num_ones_scaled",
+    "one_deviation",
+    "k_discrepancy_scaled",
+    "k_observed_frequency_scaled",
+    "freq_ratio",
+    "is_anomalous_k",
+    "overlap_anomalous_items_ratio",
+    "max_item_freq_ratio",
+    "mean_item_freq_ratio",
+    "user_theoretical_deviation",
+    "support_entropy_scaled",
+    "max_support_value",
+    "block_projection",
+    "block_overlap"
+  ],
+  "block_candidates": 16,
+  "protocols": [
+    "OLH_User"
+  ],
+  "datasets": [
+    "zipf",
+    "emoji",
+    "fire"
+  ],
+  "n": 500000,
+  "defaults": {
+    "epsilon": 1.0,
+    "attacker_ratio": 0.05,
+    "target_set_size": 10,
+    "splits": 4
+  },
+  "balance_attackers": 17858,
+  "holdout_replicates": 1,
+  "sweeps": {
+    "epsilon": [
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0
+    ],
+    "attacker_ratio": [
+      0.05
+    ],
+    "target_set_size": [
+      10
+    ],
+    "splits": [
+      4
+    ]
+  },
+  "runs": [
+    {
+      "dataset_type": "zipf",
+      "protocol": "OLH_User",
+      "epsilon": 1.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "zipf",
+      "protocol": "OLH_User",
+      "epsilon": 1.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "zipf",
+      "protocol": "OLH_User",
+      "epsilon": 2.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "zipf",
+      "protocol": "OLH_User",
+      "epsilon": 2.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "zipf",
+      "protocol": "OLH_User",
+      "epsilon": 3.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "emoji",
+      "protocol": "OLH_User",
+      "epsilon": 1.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "emoji",
+      "protocol": "OLH_User",
+      "epsilon": 1.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "emoji",
+      "protocol": "OLH_User",
+      "epsilon": 2.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "emoji",
+      "protocol": "OLH_User",
+      "epsilon": 2.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "emoji",
+      "protocol": "OLH_User",
+      "epsilon": 3.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "fire",
+      "protocol": "OLH_User",
+      "epsilon": 1.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "fire",
+      "protocol": "OLH_User",
+      "epsilon": 1.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "fire",
+      "protocol": "OLH_User",
+      "epsilon": 2.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "fire",
+      "protocol": "OLH_User",
+      "epsilon": 2.5,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    },
+    {
+      "dataset_type": "fire",
+      "protocol": "OLH_User",
+      "epsilon": 3.0,
+      "attacker_ratio": 0.05,
+      "target_set_size": 10,
+      "splits": 4,
+      "train": 2,
+      "holdout": 1
+    }
+  ],
+  "note": "higheps: every run at beta 0.05; epsilon 1.0-3.0 at r' 4; base scripts/threshold_scaling_study/reference/designs/olh_user_mga-a/design_OLH_User.json"
+}
