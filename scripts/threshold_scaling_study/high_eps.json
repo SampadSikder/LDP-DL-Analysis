@@ -1,6 +1,6 @@
 {
   "roots": {
-    "oat_higheps_mga-a_n500k": {
+    "oat_eps_1_2_4_6_mga-a_n500k": {
       "attack": "mga-a",
       "source_beta": 0.05,
       "protocols": [
@@ -12,7 +12,7 @@
       ],
       "reused_models": false
     },
-    "oat_higheps_apa_n500k": {
+    "oat_eps_1_2_4_6_apa_n500k": {
       "attack": "apa",
       "source_beta": 0.05,
       "protocols": [
@@ -25,6 +25,13 @@
     }
   },
   "trained_variants": [
-    "fixed_beta__four_features_unscaled"
-  ]
+    "fixed_beta__four_features_unscaled",
+    "pooled_beta__four_features_unscaled"
+  ],
+  "baselines_only_at": {
+    "fiad": {
+      "attacker_ratio": 0.05,
+      "splits": 4
+    }
+  }
 }

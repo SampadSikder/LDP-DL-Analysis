@@ -382,6 +382,7 @@ def cmd_init(args):
                                 if k in override.get('trained_variants', list(TRAINED))},
            'pooled_all_beta_calibration': bool(override.get('pooled_all_beta_calibration', True)),
            'heldout_baselines': list(override.get('heldout_baselines', args.baselines)),
+           'baselines_only_at': dict(override.get('baselines_only_at', {})),
            'base_seed': 42, 'utility_objective': ut.OBJECTIVE, 'utility_search': ut.SEARCH,
            'write_paths': {k: os.path.join(run_dir, k) for k in
                            ('simulated_runs', 'variants', 'scores', 'comparison', 'logs')}}
@@ -511,6 +512,14 @@ def cmd_plan(args):
     return 0
 
 
+def heldout_baselines(cfg, run):
+    if run['role'] != 'heldout_test':
+        return []
+    only = cfg.get('baselines_only_at') or {}
+    return [m for m in cfg['heldout_baselines']
+            if all(math.isclose(float(run[k]), float(v), abs_tol=1e-9) for k, v in only.get(m, {}).items())]
+
+
 def cmd_simulate(args):
     cfg = load_cfg(args.run_dir)
     return simulate_runs(cfg, plan(cfg), args)
@@ -532,8 +541,7 @@ def simulate_runs(cfg, runs, args):
             key = (run['root'], run['protocol'])
             if key not in designs:
                 designs[key] = _read(cfg['roots'][run['root']]['design'][run['protocol']])
-            u = simulate_run(run, designs[key], args.processors,
-                             cfg['heldout_baselines'] if run['role'] == 'heldout_test' else ())
+            u = simulate_run(run, designs[key], args.processors, heldout_baselines(cfg, run))
             u.save(path)
             say(f'{desc}  {time.time() - t0:.0f}s  no-defence IGR {u.igr(np.zeros(u.n, bool)):+.3f}')
         except Exception as e:
@@ -543,15 +551,6 @@ def simulate_runs(cfg, runs, args):
     say(f'simulate shard {args.shard} finished; {failed} failed')
     return 1 if failed else 0
 
-
-# ------------------------------------------------------------------------------------------
-# baselines added after the simulation (FIAD): held-out runs simulated again
-# ------------------------------------------------------------------------------------------
-# A stored run keeps the features and each user's report on the target items, not the (n, d) report matrix
-# a baseline detector reads. A baseline that was not flagged while the run was simulated therefore gets
-# its own simulation of the held-out run: same design and seed (same true items and targets), fresh LDP
-# noise. Its rows are measured on that simulation; no removal and perfect removal on the same simulation
-# are stored next to it, so the two simulations of a run can be compared.
 
 def baseline_path(cfg, run):
     return os.path.join(cfg['run_dir'], 'baseline_runs', run['root'], cell(run['dataset_type'], run['protocol']),

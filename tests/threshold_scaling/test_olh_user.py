@@ -68,12 +68,38 @@ class AttackSwitch(unittest.TestCase):
         fake, _, g = self._fake_counts(0)
         self.assertLessEqual(np.abs(fake - 256 // g).max(), 4)
 
+    def test_more_buckets_than_the_domain_fills_still_gives_an_attack(self):
+        # epsilon 6: g = 404 buckets. d/g < r' (and < 1 on a small domain): the fake users aim for a support of at
+        # least one item and hold fewer targets than r', never an empty bucket
+        for d, most in ((296, 1), (1496, 3)):
+            np.random.seed(5)
+            g, n, m = 404, 600, 150
+            X, seeds = np.random.randint(0, d, size=n), np.arange(n)
+            Y = A.perturb_OLH(X, seeds, g, 6.0)
+            p = np.exp(6.0) / (np.exp(6.0) + g - 1)
+            support, ones, _, _ = A.build_support_list_1_OLH(d, Y, n, seeds, m / n, g, set(range(10)), p, 4, 0, 6.0,
+                                                             processor=1)
+            fake = support[-m:]
+            self.assertGreaterEqual(fake.sum(axis=1).min(), 1)
+            self.assertGreaterEqual(fake[:, :10].sum(axis=1).min(), 1)          # every fake user holds a target
+            self.assertLessEqual(np.median(fake.sum(axis=1)), most)             # with a support near d/g
+
     def test_apa_follows_the_genuine_count_histogram(self):
         fake, genuine, g = self._fake_counts(2)
         omega = construct_omega(1.0, 256, 'OLH_User')
         sd = np.sqrt((omega * (np.arange(256) - (omega * np.arange(256)).sum()) ** 2).sum())
         self.assertGreater(fake.std(), 0.7 * sd)                 # spread like the genuine counts, not d/g +- 20
         self.assertLess(abs(fake.mean() - genuine.mean()), 2.0)
+
+
+class ServerBucketsAtLargeG(unittest.TestCase):
+    def test_bucket_index_above_255_is_kept(self):
+        # epsilon 6: g = 404 buckets; the bucket index of S-APA must not wrap at 256
+        import xxhash
+        _, buckets = A._olh_server_buckets((0, 7), 404, 300)
+        want = [xxhash.xxh3_64(str(v).encode(), seed=7).intdigest() % 404 for v in range(300)]
+        self.assertEqual(buckets.tolist(), want)
+        self.assertGreater(max(want), 255)
 
 
 if __name__ == '__main__':

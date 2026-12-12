@@ -247,7 +247,8 @@ def cmd_init(args):
            'models_sha256': models,
            # st.plan reads these three; no model is trained here, so no training run is planned
            'trained_variants': {}, 'pooled_all_beta_calibration': True, 'base_seed': src.get('base_seed', 42),
-           'heldout_baselines': list(args.baselines), 'objectives': OBJECTIVES, 'search': ut.SEARCH,
+           'heldout_baselines': list(args.baselines), 'baselines_only_at': src.get('baselines_only_at', {}),
+           'objectives': OBJECTIVES, 'search': ut.SEARCH,
            'reuse_source_runs': True,
            'write_paths': {k: os.path.join(run_dir, k) for k in
                            ('simulated_runs', 'thresholds', 'scores', 'comparison', 'logs')}}
@@ -294,7 +295,7 @@ def link_source_runs(cfg, runs):
         if os.path.exists(dst) or not os.path.exists(path):
             continue
         u = st.StudyRun.load(path)
-        need = set(cfg['heldout_baselines']) if run['role'] == 'heldout_test' else set()
+        need = set(st.heldout_baselines(cfg, run))
         if u.targets is None or int(u.run['seed']) != int(run['seed']) or u.run['role'] != run['role'] \
                 or not need <= set(u.flags):
             continue

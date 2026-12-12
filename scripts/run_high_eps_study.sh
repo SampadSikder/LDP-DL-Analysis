@@ -1,29 +1,31 @@
 #!/usr/bin/env bash
-# Higher-epsilon models under the MSE threshold study (lab server): the main models were trained at epsilon <= 1, so a
-# fixed-beta model is trained here at beta 0.05 on epsilon 1.0 ... 3.0 (the earlier higheps roots, redone with the four
-# unscaled features and the MSE threshold, and with OLH-User).
+# Higher-epsilon study (lab server): the MSE threshold study at epsilon 1, 2, 4, 6. The main models were trained at
+# epsilon <= 1, so both models are trained here on the higher-epsilon design.
 #
 #   roots (scripts/threshold_scaling_study/high_eps.json; designs in reference/designs/<root>/), each attack:
-#     oat_higheps_*   beta 0.05: epsilon 1.0, 1.5, 2.0, 2.5, 3.0 at r' 4 (two training runs per point)
+#     oat_eps_1_2_4_6_*   epsilon 1, 2, 4, 6 at beta 0.05, r' 4; and, as in the main design, beta 0.01 ... 0.20 and
+#                         r' 2 ... 8 at epsilon 1 (12 settings), so the pooled-beta model has every beta to train on
 #   protocols: OUE, HST-User, OLH-User, OLH-Server, HST-Server (HST-Server under MGA-A only); datasets zipf, emoji, fire
+#   versions: fixed beta and pooled beta, four unscaled features, each at its fixed threshold and at its MSE threshold
+#             (fixed beta: validation runs at beta 0.05; pooled beta: validation runs of every training setting).
+#             No three-feature or scaled model is trained; the IGR-threshold rules are not reported.
 #
-#   1. threshold and scaling study: simulate every training / validation / calibration / held-out run (675), train
-#      the fixed-beta four-feature unscaled model of every root, protocol, dataset and kind (54 models); Diffstats
-#      and FIAD flagged on the held-out runs (135)  ->  results/high_eps_threshold_study
-#   2. MSE threshold study on those models: MSE cut-off calibrated at beta 0.05, scoring of fixed threshold and MSE
-#      threshold with both baselines; the runs of step 1 are linked  ->  results/high_eps_mse_threshold_study (+ .tar.gz)
-#   No pooled-beta model: every run is at beta 0.05. The pooled model of the main study is scored at the same
-#   epsilon points by scripts/run_high_beta_study.sh.
+#   1. threshold and scaling study: simulate every training / validation / calibration / held-out run (1377), train
+#      the two models of every root, protocol, dataset and kind (108 models); Diffstats flagged on every held-out
+#      run (324), FIAD on the held-out runs of the epsilon sweep only (108; baselines_only_at in high_eps.json)
+#      ->  results/eps_1_2_4_6_threshold_study
+#   2. MSE threshold study on those models: MSE cut-offs, scoring of fixed threshold and MSE threshold with both
+#      baselines; the runs of step 1 are linked  ->  results/eps_1_2_4_6_mse_threshold_study (+ .tar.gz)
 #
 #   bash scripts/run_high_eps_study.sh     # foreground; run it again to continue an interrupted invocation
 #
 # Env (passed on): PY, GPUS (default "2"), JOBS, SHARDS (default 8), PROC, SKIP_TESTS=1. Independent of
-# scripts/run_olh_user_study.sh and scripts/run_high_beta_study.sh: all three can run at the same time.
+# scripts/run_olh_user_study.sh and scripts/run_high_beta_study.sh.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 export GPUS=${GPUS-2}
-T=results/high_eps_threshold_study
-M=results/high_eps_mse_threshold_study
+T=results/eps_1_2_4_6_threshold_study
+M=results/eps_1_2_4_6_mse_threshold_study
 say () { echo "[$(date '+%F %T')] $*"; }
 
 say "=== step 1: models ($T)"

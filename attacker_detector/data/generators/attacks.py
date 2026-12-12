@@ -517,13 +517,13 @@ def build_support_list_1_OLH(domain, Y, n, User_Seed, ratio, g, target_set, p, s
         omega_probs = construct_omega(e, domain, 'OLH_User')
         num_map_list = np.random.choice(np.arange(domain), size=num_attackers, p=omega_probs)
     else:
-        # MGA-A: expected support d/g with uniform jitter
-        num_map = int(domain / g)
+        # MGA-A: expected support d/g with uniform jitter. With more buckets than items per bucket can fill
+
+        num_map = max(int(domain / g), 1)
         jitter = 10 * h_ao
         num_map_list = np.random.randint(num_map - jitter, num_map + jitter + 1, size=num_attackers)
         num_map_list = np.maximum(num_map_list, 0)
-    if splits >= int(domain / g):
-        raise ValueError(f'OLH-User attack needs splits < d/g ({splits} >= {int(domain / g)})')
+    
 
     if hash_search == 'simulated':
         vector_matrix = simulated_hash_search_vectors(num_map_list, target_set, splits, domain, g, num_seeds)
@@ -618,11 +618,11 @@ def process_attacker_server(i, n, ratio, target_set, g, domain, User_Seed, split
     return index, attack_vector
 
 
-def _olh_server_buckets(index_seed, g, domain):
+def _olh_server_buckets(index_seed, g, domain):  # uint16: g = 404 at epsilon 6 does not fit uint8
     '''Bucket h_seed(v) of every item v under one fake user's server-assigned
     hash -- the user's whole choice set (bucket b supports h^-1(b)).'''
     index, user_seed = index_seed
-    buckets = np.empty(domain, dtype=np.uint8)
+    buckets = np.empty(domain, dtype=np.uint16)
     for v in range(domain):
         buckets[v] = xxhash.xxh3_64(str(v).encode(), seed=int(user_seed)).intdigest() % g
     return index, buckets
@@ -693,7 +693,7 @@ def _olh_server_apa_vectors(n, num_attackers, User_Seed, g, domain, target_set,
             total=num_attackers,
             desc='Hashing attackers (S-APA)'
         ))
-    buckets = np.empty((num_attackers, domain), dtype=np.uint8)
+    buckets = np.empty((num_attackers, domain), dtype=np.uint16)
     for index, row in results:
         buckets[index - start] = row
 
@@ -702,7 +702,7 @@ def _olh_server_apa_vectors(n, num_attackers, User_Seed, g, domain, target_set,
     coverage = np.stack([(target_buckets == b).sum(axis=1) for b in range(g)], axis=1)
     chosen = choose_server_apa_buckets(
         sizes, coverage, construct_omega(epsilon, domain, 'OLH_Server'), mode)
-    return (buckets == chosen[:, None].astype(np.uint8)).astype(np.float64)
+    return (buckets == chosen[:, None].astype(np.uint16)).astype(np.float64)
 
 
 def build_support_list_1_OLH_Server(domain, Y, n, User_Seed, ratio, g, target_set, p, splits, h_ao=0, epsilon=1.0, processor=100, server_apa='hist'):

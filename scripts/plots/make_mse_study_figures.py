@@ -22,6 +22,8 @@ Output: results/figures/frequency_oracle/mse_threshold_scaling_study/
 Four versions: fixed beta / pooled beta x fixed threshold / MSE threshold (four unscaled features). Metrics: F1,
 precision, recall, % of all users flagged, gain G and IGR, each along the three sweeps. G = sum over the 10 target items of (estimated
 frequency after removal - true frequency among the genuine users) = IGR x beta x r; IGR = G / (beta x r).
+The MSE threshold is calibrated on validation runs of the model's own training settings: beta 0.05 for the fixed-beta
+model, all 14 settings (every beta) for the pooled model (POOLED_MSE_RULE).
 Every value is the mean of the per-run values (a run where nobody is flagged counts precision 0). "Overall" = the
 14 held-out runs of a dataset (9 at beta 0.05, one each at 0.01, 0.06, 0.08, 0.10, 0.20). Colours: matplotlib's
 default cycle (style.TAB).
@@ -49,6 +51,10 @@ from attacker_detector.mse_threshold_table import VARIANTS  # noqa: E402
 T_RUN = os.path.join(ROOT, 'results', 'threshold_and_scaling_study')      # FIAD rows (same settings and seeds)
 # OLH-User: its own run pair (threshold and scaling study -> MSE threshold study), FIAD flagged on its held-out runs
 OLH_USER_RUN = os.path.join(ROOT, 'results', 'olh_user_mse_threshold_study')
+# FIAD re-run on OLH-User held-out runs with shuffled chunks (fiad stage, FIAD_SPLITS=8, of the OLH-User threshold
+# study): where it has a run, its row replaces the FIAD row of the MSE run above
+OLH_USER_T_RUN = os.path.join(ROOT, 'results', 'olh_user_threshold_study')
+FIAD_KEY = ['attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size', 'splits']
 # FIAD redone on new simulations of OLH-User held-out runs (threshold study's baselines stage, after FIAD's mining
 # chunks were shuffled): these rows replace the flags stored with the run, setting by setting
 OLH_USER_FIAD = os.path.join(ROOT, 'results', 'olh_user_threshold_study', 'baseline_runs')   # <root>/<cell>/<run>.csv
@@ -56,17 +62,21 @@ FIAD_KEY = ['attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', '
 # higher-beta sweeps (scripts/run_high_beta_study.sh): the pooled-beta models scored at beta 0.10, 0.15, 0.20 (and at
 # beta 0.05, epsilon > 1); rows get setting 'b<beta>'
 HIGH_RUN = os.path.join(ROOT, 'results', 'high_beta_sweep')
-# higher-epsilon models (scripts/run_high_eps_study.sh): fixed beta trained at beta 0.05, epsilon 1 ... 3; setting 'higheps'
-HE_RUN = os.path.join(ROOT, 'results', 'high_eps_mse_threshold_study')
+# higher-epsilon study (scripts/run_high_eps_study.sh): both models trained on epsilon 1, 2, 4, 6 (and every beta at
+# epsilon 1); setting 'higheps'. The unpacked run directory, or a copy of it placed in the figure folder's high_eps/.
+HE_RUNS = [os.path.join(ROOT, 'results', 'eps_1_2_4_6_mse_threshold_study'),
+           os.path.join(ROOT, 'results', 'figures', 'frequency_oracle', 'mse_threshold_scaling_study', 'high_eps'),
+           os.path.join(ROOT, 'results', 'figures', 'frequency_oracle', 'mse_threshold_scaling_study', 'high_eps',
+                        'eps_1_2_4_6_mse_threshold_study')]
+HE_RUN = next((x for x in HE_RUNS if glob.glob(os.path.join(x, 'scores', '*', 'scored_runs.csv'))), HE_RUNS[0])
 HIGH_BETAS = [0.10, 0.15, 0.20]
-POOLED_MAIN = 'Pooled beta + MSE threshold (main model)'   # the pooled model at epsilon >= 1, beta 0.05, in the high-eps figures
 HB_PARS = [('epsilon', r'privacy budget $\varepsilon$', 1.0), ('splits', "targets per fake user $r'$", 4)]
 HE_PARS = [('epsilon', r'privacy budget $\varepsilon$', 1.0)]
 
 
 def setting_of(root):
     """'higheps' for the higher-epsilon roots, else 'main' (main study, OLH-User)."""
-    return 'higheps' if re.match(r'oat_higheps_', str(root)) else 'main'
+    return 'higheps' if re.match(r'oat_eps_1_2_4_6_', str(root)) else 'main'
 
 
 def beta_settings(b):
@@ -92,6 +102,10 @@ VERSIONS = [
     ('Pooled beta + MSE threshold', 'pooled_beta_mse_threshold', 'Pooled β, MSE threshold', style.TAB[3], 'D', '-', True),
 ]
 OURS = 'Pooled beta + MSE threshold'              # the version compared with the published baselines
+# MSE cutoff of the pooled model: calibrated on one validation run of each of its 14 training settings (all six beta),
+# every run counting once. 'mse' = validation runs at beta 0.05 only (the earlier figures); 'mse_beta_equal' = every
+# beta counting once (needs the select + score stages of the MSE study with that calibration).
+POOLED_MODEL, POOLED_MSE_RULE = 'pooled_beta_4f_unscaled', 'mse_all_beta'
 BASES = [('Diffstats', 'Diffstats', TS.C_DIFF, 's', ':', False), ('FIAD', 'FIAD', TS.C_FIAD, 'v', '--', False)]
 C_NONE, C_ORACLE, C_IN, C_CROSS = TS.C_NONE, style.MUTED, style.TAB_LIGHT[0], style.TAB[0]
 
@@ -119,7 +133,13 @@ def load(run_dir, extra_dirs=(), high_run=None):
                       ignore_index=True)
         h['setting'] = ['b%.2f' % b for b in h.attacker_ratio]
         d = pd.concat([d, h], ignore_index=True)
-    names = {(m, r): v for v, m, r in VARIANTS if v in [x[0] for x in VERSIONS]}
+    names = {(m, r): v for v, m, r in VARIANTS if v in [x[0] for x in VERSIONS] and v != OURS}
+    names[(POOLED_MODEL, POOLED_MSE_RULE)] = OURS
+    pooled = d[d.model == POOLED_MODEL]
+    lacking = sorted(set(pooled.root) - set(pooled.root[pooled.threshold_rule == POOLED_MSE_RULE]))
+    if lacking:
+        sys.exit(f'no {POOLED_MSE_RULE!r} rows of the pooled model for {lacking}: run the select and score stages '
+                 'of the MSE study (and the score stage of the higher-beta sweep) with that calibration')
     names.update({('diffstats', None): 'Diffstats', ('no_defense', None): 'No removal', ('oracle', None): 'Perfect removal',
                   ('fiad', None): 'FIAD'})
     d['variant'] = [names.get((m, r if isinstance(r, str) else None)) for m, r in zip(d.model, d.threshold_rule)]
@@ -133,15 +153,29 @@ def load(run_dir, extra_dirs=(), high_run=None):
             rows.append(f[['setting', 'attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size',
                            'splits', 'kind', 'variant', 'f1', 'precision', 'recall', 'igr', 'flagged', 'n']])
     d = pd.concat(rows, ignore_index=True)
+    d = replace_fiad(d, os.path.join(OLH_USER_T_RUN, 'baseline_runs', 'baseline_runs.csv'))
     d['gain'] = d.igr * d.attacker_ratio * d.target_set_size
     d['flagged_pct'] = 100.0 * d.flagged / d.n           # share of the whole user base removed
-    if (d.setting == 'higheps').any():                   # the main pooled model at beta 0.05, epsilon >= 1, for high_eps/
-        x = d[(d.variant == OURS) & d.setting.isin(['main', 'b0.05']) & np.isclose(d.attacker_ratio, 0.05)
-              & np.isclose(d.splits, 4) & (d.epsilon >= 1.0 - 1e-9)]
-        d = pd.concat([d, x.assign(variant=POOLED_MAIN, setting='higheps')], ignore_index=True)
     for a, ps in ALL_PROTOCOLS.items():                  # the protocols with data, in the fixed order
         PROTOCOLS[a] = [P for P in ps if ((d.attack == a) & (d.protocol == P)).any()]
     return d
+
+
+def replace_fiad(d, path):
+    """FIAD rows of a later re-run (shuffled chunks) replace the main-setting FIAD rows with the same settings."""
+    if not os.path.exists(path):
+        return d
+    f = pd.read_csv(path)
+    f = f[f.model == 'fiad'].copy()
+    if not len(f):
+        return d
+    f['variant'], f['kind'], f['setting'] = 'FIAD', 'both', 'main'
+    key = lambda x: list(zip(*[x[c].round(6) if x[c].dtype.kind == 'f' else x[c] for c in FIAD_KEY]))
+    new = set(key(f))
+    old = (d.variant == 'FIAD') & (d.setting == 'main')
+    drop = old & pd.Series([k in new for k in key(d)], index=d.index)
+    print(f'FIAD: {int(drop.sum())} rows replaced by {len(f)} re-run rows ({path})')
+    return pd.concat([d[~drop], f[[c for c in d.columns if c in f.columns]]], ignore_index=True)
 
 
 def sweep(d, kind, attack, protocol, par, defaults=None, setting='main'):
@@ -197,7 +231,8 @@ def _finish(fig, axes, path, pars=PARS):
         xmax = max((max(l.get_xdata(), default=0) for ax in axes[:, j] for l in ax.get_lines()), default=1)
         xmin = min((min(l.get_xdata(), default=9) for ax in axes[:, j] for l in ax.get_lines()
                     if not l.get_label().startswith('_')), default=0)   # labelled = data lines, not the zero line
-        eps_ticks = ([1.0, 1.5, 2.0, 2.5, 3.0] if xmin > 0.99 else [0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]) if xmax > 1.01 \
+        eps_ticks = [1.0, 2.0, 4.0, 6.0] if xmax > 3.01 else \
+            ([1.0, 1.5, 2.0, 2.5, 3.0] if xmin > 0.99 else [0.1, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]) if xmax > 1.01 \
             else [0.1, 0.2, 0.4, 0.6, 0.8, 1.0]
         ticks = {'epsilon': eps_ticks, 'attacker_ratio': [0.01, 0.05, 0.1, 0.2], 'splits': [2, 4, 6, 8]}[par]
         for ax in axes[:, j]:
@@ -521,15 +556,16 @@ def main(run_dir, olh_user_run=OLH_USER_RUN, high_run=HIGH_RUN, he_run=HE_RUN):
 
 
 def extension_figures(d, kinds):
-    """high_beta/<kind>/<attack>_<protocol>_b<beta>.png, high_beta/<kind>/by_beta/, high_eps/<kind>/."""
+    """high_beta/<kind>/<attack>_<protocol>_b<beta>.png, high_beta/<kind>/by_beta/, high_eps/<kind>/{versions,baseline}/."""
     n = 0
     pooled = [(v, lab, c, mk, ls, filled) for v, _, lab, c, mk, ls, filled in VERSIONS if v.startswith('Pooled beta')]
-    fixed = [(v, lab, c, mk, ls, filled) for v, _, lab, c, mk, ls, filled in VERSIONS if v.startswith('Fixed beta')]
+    versions = [(v, lab, c, mk, ls, filled) for v, _, lab, c, mk, ls, filled in VERSIONS]
     bases = [(v, lab, c, mk, ls, filled) for v, lab, c, mk, ls, filled in BASES]
-    main_pooled = [(POOLED_MAIN, 'Pooled β, MSE threshold (main model, trained ε ≤ 1)', style.TAB[3], 'D', '-.', False)]
     ours = next(x for x in VERSIONS if x[0] == OURS)
+    ours_b = [(ours[0], ours[2], style.TAB[0], 'o', '-', True)]
     for kind, kdesc in kinds.items():
-        for sub in ('high_beta', 'high_beta/by_beta', 'high_eps'):
+        for sub in [x for x in ('high_beta', 'high_beta/by_beta') if d.setting.str.startswith('b').any()] + \
+                [x for x in ('high_eps/versions', 'high_eps/baseline') if (d.setting == 'higheps').any()]:
             os.makedirs(os.path.join(OUT, sub.split('/')[0], kind, *sub.split('/')[1:]), exist_ok=True)
         for a in PROTOCOLS:
             for P in PROTOCOLS[a]:
@@ -549,16 +585,19 @@ def extension_figures(d, kinds):
                 if (here & d.setting.str.startswith('b')).any():
                     by_beta_figure(d, kind, a, P, ours[0], ours[2], os.path.join(OUT, 'high_beta', kind, 'by_beta', f'{a}_{P}.png'))
                     n += 1
-                if (here & (d.setting == 'higheps') & d.variant.str.startswith('Fixed beta')).any():
-                    lines_figure(d, kind, a, P, fixed + main_pooled + bases, os.path.join(OUT, 'high_eps', kind, f'{a}_{P}.png'),
-                                 f'{ALABEL[a]} · {PLABEL[P]}: fixed-β model trained at ε 1 to 3, β = 0.05 '
-                                 f'({kind.replace("_", "-")})',
-                                 'Trained and tested at β = 0.05 on ε = 1.0, 1.5, 2.0, 2.5, 3.0 (r′ = 4); mean over the three '
-                                 'datasets. Dashed / open = fixed threshold, solid / filled = MSE threshold. Dash-dot red = the '
-                                 'pooled model of the main study (trained ε ≤ 1), scored on its own held-out runs at the same '
-                                 'settings. ' + kdesc + '.',
+                if (here & (d.setting == 'higheps')).any():
+                    he_sub = ('Models trained on ε = 1, 2, 4, 6 at β = 0.05, r′ = 4, and on β 0.01 to 0.20 and r′ 2 to 8 at ε = 1 '
+                              '(fixed β: the β = 0.05 settings only). Held-out runs at β = 0.05, r′ = 4; mean over the three '
+                              'datasets. ' + kdesc + '.')
+                    lines_figure(d, kind, a, P, versions, os.path.join(OUT, 'high_eps', kind, 'versions', f'{a}_{P}.png'),
+                                 f'{ALABEL[a]} · {PLABEL[P]}: the four versions at ε = 1, 2, 4, 6 ({kind.replace("_", "-")})',
+                                 he_sub + ' Dashed / open = fixed threshold, solid / filled = MSE threshold.',
                                  HE_PARS, {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
-                    n += 1
+                    lines_figure(d, kind, a, P, ours_b + bases, os.path.join(OUT, 'high_eps', kind, 'baseline', f'{a}_{P}.png'),
+                                 f'{ALABEL[a]} · {PLABEL[P]}: pooled β, MSE threshold against FIAD and Diffstats at '
+                                 f'ε = 1, 2, 4, 6 ({kind.replace("_", "-")})', he_sub,
+                                 HE_PARS, {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
+                    n += 2
         frames = []
         for a in PROTOCOLS:
             for P in PROTOCOLS[a]:
@@ -566,8 +605,9 @@ def extension_figures(d, kinds):
                     for par, _, _ in HB_PARS:
                         x = sweep(d, kind, a, P, par, {'epsilon': 1.0, 'attacker_ratio': b, 'splits': 4}, beta_settings(b))
                         frames.append(x.assign(attack=a, protocol=P, setting=f'beta {b:g}', sweep=par))
-                x = sweep(d, kind, a, P, 'epsilon', {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
-                frames.append(x.assign(attack=a, protocol=P, setting='higheps', sweep='epsilon'))
+                for par, _, _ in PARS:               # higher-epsilon models: epsilon sweep, and beta and r' at epsilon 1
+                    x = sweep(d, kind, a, P, par, None, 'higheps')
+                    frames.append(x.assign(attack=a, protocol=P, setting='higheps', sweep=par))
         pd.concat(frames).to_csv(os.path.join(OUT, 'tables', f'high_beta_eps_sweeps_{kind}.csv'), index=False)
     return n
 
@@ -596,17 +636,16 @@ def hb_mean_table(d, kind, col, label, eps_range):
 
 
 def he_table(d, kind, col, label):
-    """Higher-epsilon model, the main pooled model and baselines at beta 0.05: `col` per epsilon point."""
+    """The four versions trained on the higher-epsilon design and the baselines at beta 0.05: `col` per epsilon point."""
     names = {v: lab for v, _, lab, *_ in VERSIONS}
-    names[POOLED_MAIN] = 'Pooled β, MSE threshold (main model)'
     eps = sorted(d[d.setting == 'higheps'].epsilon.unique())
     rows = []
     for a in PROTOCOLS:
         for P in PROTOCOLS[a]:
             x = sweep(d, kind, a, P, 'epsilon', {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
-            if not x.variant.str.startswith('Fixed beta').any():
+            if not len(x):
                 continue
-            for v in ['Fixed beta + fixed threshold', 'Fixed beta + MSE threshold', POOLED_MAIN, 'Diffstats', 'FIAD'] + \
+            for v in [v for v, *_ in VERSIONS] + ['Diffstats', 'FIAD'] + \
                     (['No removal'] if col == 'gain' else ['Perfect removal'] if col == 'flagged_pct' else []):
                 y = x[x.variant == v]
                 vals = [fmt(col, float(y[np.isclose(y.epsilon, e)][col].mean())) if np.isclose(y.epsilon, e).any() else '–'
@@ -629,8 +668,9 @@ def extension_section(d):
                 parts = ([f'[by β](high_beta/{kind}/by_beta/{a}_{P}.png)'] if (here & d.setting.str.startswith('b')).any() else []) + \
                         [f'[β {b:g}](high_beta/{kind}/{a}_{P}_b{b:.2f}.png)' for b in HIGH_BETAS
                          if (here & (d.setting == f'b{b:.2f}')).any()] + \
-                        ([f'[high ε](high_eps/{kind}/{a}_{P}.png)']
-                         if (here & (d.setting == 'higheps') & d.variant.str.startswith('Fixed beta')).any() else [])
+                        ([f'[high ε, four versions](high_eps/{kind}/versions/{a}_{P}.png)',
+                          f'[high ε, baselines](high_eps/{kind}/baseline/{a}_{P}.png)']
+                         if (here & (d.setting == 'higheps')).any() else [])
                 if parts:
                     links.append(f'  - {ALABEL[a]} · {PLABEL[P]}: ' + ' · '.join(parts))
     hb_tables, he_tables = [], []
@@ -642,15 +682,15 @@ def extension_section(d):
     return f"""
 ## Higher β and higher ε
 
-Earlier b010 / b015 / higheps runs, redone with the four unscaled features and the MSE threshold, with β = 0.20 and
-OLH-User added. Diffstats and FIAD were flagged on the same held-out runs. Figures have the same rows as the main
-sweeps (F1, precision, recall, % of all users flagged, gain G, IGR).
+Settings outside the main sweeps (β up to 0.20 at every ε, ε up to 6), with the four unscaled features and the same
+thresholds, on every protocol including OLH-User. Diffstats and FIAD were flagged on the same held-out runs. Figures
+have the same rows as the main sweeps (F1, precision, recall, % of all users flagged, gain G, IGR).
 
 ### Higher β: the pooled model at a larger attacker share
 
 Source: `results/high_beta_sweep/` (`scripts/run_high_beta_study.sh`). No model trained: the pooled-β model of the
 main study (and of the OLH-User run), trained on β 0.01 to 0.20 at ε ≤ 1, with its frozen thresholds (probability 0.5
-and the MSE threshold), scored on new held-out runs at β = 0.10, 0.15, 0.20: ε = 0.1 … 3.0 at r′ = 4 and r′ = 2, 4, 6,
+and the MSE threshold calibrated on every training β), scored on new held-out runs at β = 0.10, 0.15, 0.20: ε = 0.1 … 3.0 at r′ = 4 and r′ = 2, 4, 6,
 8 at ε = 1. The same model at β = 0.05 is the main study (ε ≤ 1) plus held-out runs at ε = 1.5 … 3.0. ε > 1 is outside
 the model's training range at every β.
 
@@ -658,15 +698,18 @@ the model's training range at every β.
   and r′ at one β.
 - `high_beta/<kind>/by_beta/<attack>_<protocol>.png`: pooled β with the MSE threshold, one line per test β.
 
-### Higher ε: a model trained at ε 1 to 3
+### Higher ε: the four versions trained and tested at ε = 1, 2, 4, 6
 
-Source: `results/high_eps_threshold_study/` (models) and `results/high_eps_mse_threshold_study/` (thresholds and
-scoring), `scripts/run_high_eps_study.sh`. A fixed-β model trained at β = 0.05 on ε = 1.0, 1.5, 2.0, 2.5, 3.0 (r′ = 4,
-two training runs per point), with its fixed threshold (best validation F1) and the MSE threshold (calibrated on its
-validation runs).
+Source: `results/eps_1_2_4_6_threshold_study/` (models) and `results/eps_1_2_4_6_mse_threshold_study/` (thresholds
+and scoring), `scripts/run_high_eps_study.sh`. The main models were trained at ε ≤ 1, so both models are trained again
+on a design with the ε sweep 1, 2, 4, 6 (β = 0.05, r′ = 4); the β sweep (0.01 to 0.20) and the r′ sweep (2 to 8) stay at
+ε = 1 as in the main design, 12 settings in all. Fixed β trains on the 7 settings at β = 0.05, pooled β on all 12. The
+thresholds are chosen as in the main study: fixed threshold = best validation F1 (fixed β) or probability 0.5 (pooled
+β); MSE threshold on validation runs of the model's own training settings. No three-feature model and no IGR
+threshold. FIAD was flagged on the ε-sweep held-out runs only, Diffstats on every held-out run.
 
-- `high_eps/<kind>/<attack>_<protocol>.png`: the two versions, the main pooled model (dash-dot, its own held-out runs
-  at the same settings), Diffstats and FIAD along ε = 1 … 3.
+- `high_eps/<kind>/versions/<attack>_<protocol>.png`: the four versions along ε = 1, 2, 4, 6.
+- `high_eps/<kind>/baseline/<attack>_<protocol>.png`: pooled β with the MSE threshold against FIAD and Diffstats.
 
 {chr(10).join(links)}
 
@@ -676,7 +719,7 @@ CSV: `tables/high_beta_eps_sweeps_<kind>.csv` (every sweep point).
 
 {chr(10).join(hb_tables)}
 
-### Tables: higher ε (trained at ε 1 to 3)
+### Tables: higher ε (trained and tested at ε = 1, 2, 4, 6)
 
 {chr(10).join(he_tables)}"""
 
@@ -730,8 +773,10 @@ block_overlap, one_deviation, excess_share), one z-score fitted on the training 
 
 Fixed β: trained on the 9 settings at β = 0.05. Pooled β: trained on all 14 settings (β 0.01, 0.05, 0.06, 0.08, 0.10,
 0.20). Fixed threshold: best validation F1 (fixed β) or probability 0.5 (pooled β). MSE threshold: the cutoff that
-leaves the lowest mean squared error of the 10 target items on validation runs at β = 0.05. No test run, label, β or
-target set is used for any cutoff.
+leaves the lowest mean squared error of the 10 target items on validation runs of the model's own training settings,
+every run counting once. Fixed β: the 9 settings at β = 0.05. Pooled β: all 14 settings, so every training β is in
+the validation set (one run per setting and training dataset: 9 at β = 0.05, one each at β 0.01, 0.06, 0.08, 0.10,
+0.20). No test run, label, β or target set is used for any cutoff.
 
 Baselines: **Diffstats** and **FIAD** on the same held-out settings. **No removal**
 keeps every report; **perfect removal** drops exactly the fake users.
