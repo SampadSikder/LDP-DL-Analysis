@@ -642,6 +642,37 @@ def _stack(runs, spec):
     return X, y, frame
 
 
+def fitting_budget(f_opt, f_va, train_samples, val_size):
+    """The development-row budget: `train_samples`, or the largest budget below it that the runs can supply.
+
+    Every setting gives the same number of fake and of genuine rows (reference_beta.sample_development_rows),
+    so a budget spread over few settings can ask one setting for more fake users than its runs hold (500,000
+    rows over 7 settings: 32,143 of the 25,000 in a run). The budget is then lowered until every setting has
+    its share; rows per setting stay at what a run holds."""
+    key = refbeta._KEY
+
+    def least(f):       # rows of the scarcer class in the setting that has fewest; number of settings
+        g = f.groupby(key + ['y']).size().unstack('y', fill_value=0).reindex(columns=[0, 1], fill_value=0)
+        return int(g.to_numpy().min()), len(g)
+
+    (opt_min, k), (val_min, _) = least(f_opt), least(f_va)
+
+    def fits(ts):
+        val = int(round(ts * val_size))
+        opt = ts - val
+        return opt % 2 == 0 and val % 2 == 0 and -(-(opt // 2) // k) <= opt_min and -(-(val // 2) // k) <= val_min
+
+    ts = int(train_samples)
+    if fits(ts):
+        return ts
+    ts = min(ts, int(2 * k * opt_min / (1 - val_size)) + 2, int(2 * k * val_min / val_size) + 2)
+    while ts > 0 and not fits(ts):
+        ts -= 1
+    if ts <= 0:
+        raise ValueError('a setting has no fake or no genuine rows in the training or validation runs')
+    return ts
+
+
 def train_jobs(cfg):
     return [(v, root, P, kind, D) for v, spec in cfg['trained_variants'].items() for root, rc in cfg['roots'].items()
             for P in rc['protocols'] for D in DATASETS for kind in ('in_dist', 'cross') if in_scope(spec, P, D, kind)]
@@ -684,6 +715,11 @@ def train_model(cfg, variant, root, protocol, kind, dataset, device):
         raise RuntimeError('training or validation runs at another share than the source beta')
     if pooled and at_source:
         raise RuntimeError('a pooled-beta model needs training runs at the other betas')
+    fit = fitting_budget(f_opt, f_va, hp['train_samples'], hp['val_size'])
+    if fit != hp['train_samples']:
+        say(f"    development rows {hp['train_samples']:,} -> {fit:,}: the training runs hold no more per setting")
+        hp = {**hp, 'train_samples': fit, 'train_samples_requested': hp['train_samples']}
+        identity['hyperparameters'] = hp
     tr_idx, va_idx, cfg_rows = refbeta.sample_development_rows(f_opt, f_va, hp['train_samples'], hp['val_size'],
                                                                hp['seed'])
     mean, std = X_opt[tr_idx].mean(axis=0), X_opt[tr_idx].std(axis=0)

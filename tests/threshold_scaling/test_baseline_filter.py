@@ -68,3 +68,35 @@ class HighEpsilonStudy(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FittingBudget(unittest.TestCase):
+    """Few settings at the source beta (7 in the high-epsilon study): 500,000 rows would ask one run for more
+    fake users than it holds, so the budget is lowered; with 9 settings or more it is unchanged."""
+
+    @staticmethod
+    def frame(k, fakes=250, n=5000):
+        import numpy as np
+        import pandas as pd
+        y = np.r_[np.ones(fakes, int), np.zeros(n - fakes, int)]
+        f = pd.concat([pd.DataFrame({'dataset_type': 'fire', 'protocol': 'OUE', 'epsilon': float(c),
+                                     'attacker_ratio': 0.05, 'target_set_size': 10, 'splits': 4, 'run': c, 'y': y})
+                       for c in range(k)], ignore_index=True)
+        f['idx'] = range(len(f))
+        return f
+
+    def test_budget_is_lowered_to_what_the_runs_hold(self):
+        from attacker_detector import reference_beta as rb
+        f = self.frame(7)
+        with self.assertRaises(ValueError):
+            rb.sample_development_rows(f, f, 5000, 0.1, 42)
+        ts = st.fitting_budget(f, f, 5000, 0.1)
+        self.assertLess(ts, 5000)
+        self.assertGreater(ts, 3800)                     # close to 7 settings x 250 x 2 classes / 0.9
+        tr, va, rows = rb.sample_development_rows(f, f, ts, 0.1, 42)
+        self.assertEqual(len(tr) + len(va), ts)
+        self.assertTrue(all(r['optimization_rows_per_class'] <= 250 for r in rows))
+
+    def test_enough_settings_keep_the_budget(self):
+        f = self.frame(9)
+        self.assertEqual(st.fitting_budget(f, f, 5000, 0.1), 5000)
