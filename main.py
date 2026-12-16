@@ -102,7 +102,7 @@ def parse_args():
         '--model', '-m',
         type=str,
         default=None,
-        choices=['mlp', 'gan', 'attention', 'ft_transformer'],
+        choices=['mlp', 'attention', 'ft_transformer'],
         help='Model type to use (required unless --baseline is given)'
     )
 

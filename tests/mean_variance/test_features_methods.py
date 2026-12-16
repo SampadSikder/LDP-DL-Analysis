@@ -12,7 +12,8 @@ from attacker_detector.mean_variance.mechanisms import PM, SR
 from attacker_detector.mean_variance.methods import (
     ClassifierRemoval, ConstantMethod, KMeansRecovery, SetRecovery, StandardMethod, TrainingRound,
 )
-from attacker_detector.mean_variance.metrics import classification, project_moments, shift_achieved
+from attacker_detector.mean_variance.metrics import (attack_success, classification, joint_success,
+                                                     project_moments, shift_achieved)
 from attacker_detector.mean_variance.transforms import Transform
 
 FORBIDDEN = ('fake', 'label', 'beta', 'target', 'source', 'attack', 'genuine', 'round_id', 'population', 'seed')
@@ -49,6 +50,22 @@ class TestFeatureViews(unittest.TestCase):
             np.testing.assert_allclose(Xs, X[perm], rtol=1e-6, atol=1e-6)
             np.testing.assert_allclose(F.round_summary(obs)[0], F.round_summary(shuffled(obs, perm))[0], atol=1e-6)
             self.assertEqual(X.shape[1], len(names))
+
+    def test_pm_mech_fit_is_a_distribution(self):
+        # fitted counts must total the group size; unconstrained, clean groups showed ~20% "excess"
+        rng = np.random.default_rng(0)
+        for eps in (0.1, 1.0, 4.0):
+            mech = PM(eps)
+            y = mech.perturb(2 * rng.beta(2, 5, 4096) - 1, rng)
+            _, h, fit, pi = F.pm_mixture_fit(y, mech.s, eps)
+            self.assertGreaterEqual(pi.min(), 0.0)
+            self.assertAlmostEqual(pi.sum(), 1.0, places=12)
+            self.assertAlmostEqual(fit.sum(), h.sum(), places=6)
+        mech = PM(1.0)
+        clean = mech.perturb(2 * rng.beta(2, 5, 4096) - 1, rng)
+        poisoned = np.r_[clean[:2867], rng.uniform(0.75 * mech.s, mech.s, 1229)]     # 30% fakes near +s
+        self.assertLess(F._pm_mech_group(clean, mech.s, 1.0)[1][0], 0.1)
+        self.assertGreater(F._pm_mech_group(poisoned, mech.s, 1.0)[1][0], 0.2)
 
     def test_sr_identical_cells_identical_rows(self):
         obs, *_ = make_obs('SR')
@@ -219,6 +236,17 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(float(shift_achieved(0.1, 0.1, 0.3)), 0.0)
         self.assertTrue(np.isnan(shift_achieved(0.2, 0.1, 0.1)))
         self.assertAlmostEqual(float(shift_achieved(0.25, 0.1, 0.3, baseline=0.15)), 0.5)
+
+    def test_attack_success(self):
+        # truth 0.1, target 0.3: tol 0.5 accepts [0.2, 0.4]
+        np.testing.assert_array_equal(attack_success([0.1, 0.19, 0.21, 0.3, 0.39, 0.41], 0.1, 0.3),
+                                      [0, 0, 1, 1, 1, 0])
+        self.assertEqual(float(attack_success(0.26, 0.1, 0.3, tol=0.25)), 1.0)
+        self.assertEqual(float(attack_success(0.24, 0.1, 0.3, tol=0.25)), 0.0)
+        self.assertTrue(np.isnan(attack_success(0.2, 0.1, 0.1)))       # preserved statistic: not scored
+        self.assertTrue(np.isnan(attack_success(0.2, 0.1, np.nan)))    # clean round
+        j = joint_success([1, 1, 0, np.nan, np.nan], [1, 0, np.nan, 1, np.nan])
+        np.testing.assert_array_equal(j, [1, 0, 0, 1, np.nan])
 
 
 if __name__ == '__main__':

@@ -24,4 +24,4 @@ dependencies:
     - xxhash
     - mlxtend  # FIAD baseline (fpgrowth)
     - catboost  # mean_variance: CatBoost recovery baseline
-    - torch-geometric
+    - xgboost  # feature analysis

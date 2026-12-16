@@ -8,7 +8,6 @@ from typing import Set, Tuple
 
 import numpy as np
 import xxhash
-from scipy import stats
 from tqdm import tqdm
 
 from .protocols import construct_omega
@@ -191,116 +190,6 @@ def build_support_list_1_OUE(
 
 
 num_samples = 1000000
-
-
-def uniform_sampling_best_vector(target_set, g, d, m, num_samples):
-    best_vector = None
-    closest_ones_diff = float('inf')
-    max_target_count = 0
-    best_score = -float('inf')
-    current_target = None
-    current_diff = None
-
-    for _ in range(num_samples):
-        vector = np.random.binomial(1, 1 / g, size=d)
-
-        # Count the number of 1's in the vector
-        ones_count = np.sum(vector)
-        ones_diff = abs(ones_count - m)
-
-        target_count = sum(1 for item in target_set if vector[item % d] == 1)
-
-        # Calculate the score: target_count - ones_diff
-        score = target_count - ones_diff
-
-        if score > best_score:
-            best_score = score
-            best_vector = vector
-            current_target = target_count
-            current_diff = ones_diff
-
-    return best_vector, current_target, current_diff
-
-
-def calculate_prob_according_sample_size(num_samples, d, g, h, target_set, splits):
-    splits_list = random.sample(list(target_set), splits)
-    target_set = splits_list
-    user_vectors = []
-    p = 1 / g
-
-    mu = d * p
-    sigma = np.sqrt(d * p * (1 - p))
-
-    lower_bound = max(0, mu - h)
-    upper_bound = min(d, mu + h)
-
-    binom_dist = stats.binom(d, p)
-    ratio = (binom_dist.cdf(upper_bound) - binom_dist.cdf(lower_bound - 1))
-    ratio = ratio / (2 * h + 1)
-    # ratio = 1
-
-    N_effective = num_samples * ratio
-    print('N_effective: ', N_effective)
-
-    K_min = 1
-    K_max = len(target_set)
-    for K in range(K_max, K_min - 1, -1):
-        prob = (p) ** K * N_effective
-        if prob < 1:
-            K_max = K
-        else:
-            break
-    K_min = max(K_max, 1)
-
-    K_values = np.arange(K_min, len(target_set) + 1)
-    K_probs = []
-    for K in K_values:
-        prob = (p) ** K * N_effective
-        K_probs.append(prob)
-    K_probs = np.array(K_probs)
-
-    K_probs = K_probs / np.sum(K_probs)
-
-    return K_values, K_probs
-
-
-def process_attacker(i, n, ratio, target_set, g, domain, splits, h_ao, e, K_values, K_probs):
-    k = np.random.choice(K_values, p=K_probs)
-    random.seed()
-    averge_project_hash = int(domain / g)
-    if splits < averge_project_hash:
-        # Split the target set for each user
-        splits_list = random.sample(list(target_set), splits)
-        # Gap between average mapping
-        num_map = averge_project_hash
-        # Remaining set (unused in this snippet but kept for completeness)
-        remaining_set = set(range(domain)) - set(target_set)
-        #h_ao = 0
-        if h_ao == 0:
-          num_map_AO = random.randint(num_map - int(h_ao), num_map + int(h_ao))
-        # num_map_AO num_map_AO = np.random.choice([i for i in range(domain)], construct_omega(e, domain, 'OLH_User'))
-        else:
-          omega_probs = construct_omega(e, domain, 'OLH_User')
-          num_map_AO = np.random.choice(range(domain), p=omega_probs)
-        non_target_ones = num_map_AO - k
-        non_target_ones = max(0, min(non_target_ones, len(non_target_indices)))
-        # Each attacker finds their optimal hash function
-        '''best_vector, target_map, diff  = uniform_sampling_best_vector(
-            splits_list, g, domain, num_map_AO, num_samples)'''
-        k = min(k, len(splits_list))
-        target_indices = np.random.choice(list(splits_list), size=k, replace=False)
-        non_target_indices = list(set(range(domain)) - set(splits_list))
-        non_target_selected = np.random.choice(non_target_indices, size=non_target_ones, replace=False)
-        vector = np.zeros(domain, dtype=int)
-        vector[target_indices] = 1
-        vector[non_target_selected] = 1
-    else:
-        print('splits > averge_project_hash')
-        exit(0)
-    # Calculate the index in User_Seed to update
-    index = int(n * (1 - ratio) + i)
-    #print(f'attacker:{i}, target_map:{k}, diff:{num_map_AO - sum(vector)}, h_ao:{h_ao}, splits:{splits}')
-    return index, vector
 
 
 def perturb_OLH(X, User_Seed, g, epsilon):
@@ -733,7 +622,7 @@ def build_support_list_1_OLH_Server(domain, Y, n, User_Seed, ratio, g, target_se
             splits=splits
         )
 
-        # Parallel execution of process_attacker using multiprocessing
+        # Parallel execution of process_attacker_server using multiprocessing
         with Pool(processes=processor) as pool:
             # Use imap to process in parallel and tqdm for progress bar
             results = list(tqdm(
@@ -910,42 +799,3 @@ def HST_Users(X, ratio, domain, epsilon, n, target_set, h_ao, splits):
     Results_support_one_list = np.sum(s_vectors == 1, axis=1)
 
     return support_list, Results_support_one_list, ESTIMATE_DIST, ESTIMATE_DIST
-
-
-#def perturb_normal_olh(X, g, p, q):
-    Y_normal = np.zeros(len(X))
-    for i, v in enumerate(X):
-        # Generate hash value
-        x = (xxhash.xxh3_64(str(v).encode(), seed=i).intdigest() % g)
-        y = x
-        p_sample = np.random.random_sample()
-
-        # Apply perturbation
-        if p_sample <= p:
-
-            # perturb
-            y = np.random.randint(0, g)
-        Y_normal[i] = y
-    return Y_normal
-
-
-#def build_support_list_normal_olh(Y_normal, n, domain, g, p):
-    Results_support_normal = np.zeros((n, domain))
-    Estimations_normal_raw = np.zeros(domain)
-
-    for i in range(n):
-        user_seed = i  # Use the same seed as in perturbation
-        for v in range(domain):
-            hashed_value = (xxhash.xxh3_64(str(v).encode(), seed=user_seed).intdigest() % g)
-            if Y_normal[i] == hashed_value:
-                Results_support_normal[i, v] += 1
-                Estimations_normal_raw[v] += 1
-
-    Results_support_one_list_normal = np.sum(Results_support_normal, axis=1)
-
-    # Apply the OLH correction factor
-    a = 1.0 * g / (p * g - 1)
-    b = 1.0 * n / (p * g - 1)
-    Estimations_normal = a * Estimations_raw - b
-
-    return Results_support_normal, Results_support_one_list_normal, Estimations_normal

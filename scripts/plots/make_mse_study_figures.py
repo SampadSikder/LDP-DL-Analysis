@@ -473,13 +473,13 @@ def beta_tables(d, kind, kind_label):
     betas = [0.01, 0.05, 0.06, 0.08, 0.1, 0.2]
     out = []
     for col, label, _ in METRICS:
-        if col not in ('f1', 'flagged_pct', 'gain'):
+        if col not in ('f1', 'flagged_pct', 'gain', 'igr'):
             continue
         rows = []
         for a in PROTOCOLS:
             for P in PROTOCOLS[a]:
                 s = sweep(d, kind, a, P, 'attacker_ratio')
-                for v in [x[0] for x in VERSIONS] + ['Diffstats', 'FIAD'] + (['No removal'] if col == 'gain' else
+                for v in [x[0] for x in VERSIONS] + ['Diffstats', 'FIAD'] + (['No removal'] if col in LIM else
                                                                           ['Perfect removal'] if col == 'flagged_pct' else []):
                     x = s[s.variant == v].set_index('attacker_ratio')
                     if not len(x):
@@ -496,7 +496,7 @@ def transfer_table(ov_in, ov_cross):
     """In-distribution → cross-dataset per version, attack · protocol and test dataset: F1 with the relative change,
     and gain G."""
     out = []
-    for col, label in (('f1', 'F1'), ('flagged_pct', '% of all users flagged'), ('gain', 'gain G')):
+    for col, label in (('f1', 'F1'), ('flagged_pct', '% of all users flagged'), ('gain', 'gain G'), ('igr', 'IGR')):
         rows = []
         for v, _, lab, *_ in VERSIONS:
             for a in PROTOCOLS:
@@ -594,7 +594,7 @@ def extension_figures(d, kinds):
                                  he_sub + ' Dashed / open = fixed threshold, solid / filled = MSE threshold.',
                                  HE_PARS, {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
                     lines_figure(d, kind, a, P, ours_b + bases, os.path.join(OUT, 'high_eps', kind, 'baseline', f'{a}_{P}.png'),
-                                 f'{ALABEL[a]} · {PLABEL[P]}: pooled β, MSE threshold against FIAD and Diffstats at '
+                                 f'{ALABEL[a]} · {PLABEL[P]}: pooled β, MSE threshold vs FIAD, Diffstats at '
                                  f'ε = 1, 2, 4, 6 ({kind.replace("_", "-")})', he_sub,
                                  HE_PARS, {'attacker_ratio': 0.05, 'splits': 4}, 'higheps')
                     n += 2
@@ -627,7 +627,7 @@ def hb_mean_table(d, kind, col, label, eps_range):
                 x = sweep(d, kind, a, P, 'epsilon', {'attacker_ratio': b, 'splits': 4}, beta_settings(b))
                 per[b] = x[(x.epsilon >= lo - 1e-9) & (x.epsilon <= hi + 1e-9)]
             for v in ['Pooled beta + fixed threshold', 'Pooled beta + MSE threshold', 'Diffstats', 'FIAD'] + \
-                    (['No removal'] if col == 'gain' else ['Perfect removal'] if col == 'flagged_pct' else []):
+                    (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
                 vals = [fmt(col, float(x[x.variant == v][col].mean())) if (x.variant == v).any() else '–'
                         for x in per.values()]
                 rows.append([f'{ALABEL[a]} · {PLABEL[P]} · {names.get(v, v)}'] + vals)
@@ -646,7 +646,7 @@ def he_table(d, kind, col, label):
             if not len(x):
                 continue
             for v in [v for v, *_ in VERSIONS] + ['Diffstats', 'FIAD'] + \
-                    (['No removal'] if col == 'gain' else ['Perfect removal'] if col == 'flagged_pct' else []):
+                    (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
                 y = x[x.variant == v]
                 vals = [fmt(col, float(y[np.isclose(y.epsilon, e)][col].mean())) if np.isclose(y.epsilon, e).any() else '–'
                         for e in eps]
@@ -674,11 +674,12 @@ def extension_section(d):
                 if parts:
                     links.append(f'  - {ALABEL[a]} · {PLABEL[P]}: ' + ' · '.join(parts))
     hb_tables, he_tables = [], []
-    for col, label in (('f1', 'F1'), ('flagged_pct', '% of all users flagged'), ('gain', 'gain G of the target items')):
+    for col, label in (('f1', 'F1'), ('flagged_pct', '% of all users flagged'), ('gain', 'gain G of the target items'),
+                       ('igr', 'IGR')):
         if has_hb:
             hb_tables += [hb_mean_table(d, 'in_dist', col, label, (0.1, 1.0)), hb_mean_table(d, 'in_dist', col, label, (1.5, 3.0))]
         if has_he:
-            he_tables.append(he_table(d, 'in_dist', col, label))
+            he_tables += [he_table(d, 'in_dist', col, label), he_table(d, 'cross', col, label)]
     return f"""
 ## Higher β and higher ε
 

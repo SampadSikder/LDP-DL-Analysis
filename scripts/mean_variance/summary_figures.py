@@ -24,6 +24,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.ticker import FuncFormatter, LogLocator, NullFormatter  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
@@ -60,6 +61,9 @@ plt.rcParams.update({
 
 def style(m, **kw):
     lab, c, mk, ls, lw = METHODS[m]
+    if m == 'standard':     # wide band under the other lines: methods that change nothing sit on it, not hide it
+        return {'label': lab, 'color': c, 'marker': '', 'linestyle': '-', 'linewidth': 7, 'alpha': 0.3,
+                'solid_capstyle': 'round', 'zorder': 1.5, **kw}
     return {'label': lab, 'color': c, 'marker': mk, 'linestyle': ls, 'linewidth': lw, **kw}
 
 
@@ -127,9 +131,12 @@ def wmean(d, by, cols):
     return g[by + cols]
 
 
+HIDDEN = {'constant'}    # in the tables only: its error (up to 800x standard) flattens every plot's scale
+
+
 def present(methods, d):
     have = set(d.method.unique())
-    return [m for m in methods if m in have]
+    return [m for m in methods if m in have and m not in HIDDEN]
 
 
 # ---------------------------------------------------------------- figures
@@ -517,6 +524,7 @@ def fig_budget_curves(root, out):
 def fig_runtime(a, out):
     g = a.groupby('method').runtime_mean.median().reindex([m for m in METHODS if m in set(a.method)])
     out.table(g.reset_index().rename(columns={'runtime_mean': 'median_s_per_round'}), 'runtime')
+    g = g[[m not in HIDDEN for m in g.index]]
     fig, ax = plt.subplots(figsize=(7.5, 3.6))
     y = np.arange(len(g))
     ax.barh(y, g.values, color=[METHODS[m][1] for m in g.index], height=0.62)
@@ -662,6 +670,97 @@ def fig_asr_budget(root, out):
     out.fig(fig, '13_attack_success_budget')
 
 
+# ---------------------------------------------------------------- restricted window: beta <= 0.5, eps 1-6
+
+WINDOW_ROWS = [('asr_after_joint', 'ASR: mean and variance both hit', False),
+               ('kept_joint', 'Kept: share of hits still hit', False),
+               ('mse_mean', 'MSE of the mean (log)', True),
+               ('mse_var', 'MSE of the variance (log)', True)]
+WINDOW_NOTE = ('Hit: estimate within half the intended shift of the target. Standard = no defence (ASR before); '
+               'oracle removal = genuine reports only (noise alone). Kept = hits before defence still hit after.')
+
+
+def window_panel(ax, r, x, meths, col, log):
+    for m in meths:
+        if col.startswith('kept') and m == 'standard':
+            continue
+        s = r[r.method == m].sort_values(x)
+        ax.plot(s[x], s[col], **style(m))
+    if log:
+        ax.set_yscale('log')
+        ax.yaxis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f'{v:g}'))
+        ax.yaxis.set_minor_formatter(NullFormatter())
+    else:
+        ax.set_ylim(bottom=0)
+
+
+def fig_beta_window(root, out, eps_list=(1.0, 6.0), beta_max=0.5):
+    g = load_asr(root, 'breadth')
+    if g is None:
+        return
+    w = g[(g.view == 'within') & g.epsilon.between(min(eps_list), max(eps_list)) & (g.beta <= beta_max + 1e-9)]
+    r = asr_rates(w, ['protocol', 'epsilon', 'beta', 'method'])
+    out.table(r, '0_to_05_beta_sweep')          # every eps in the range; the figure shows eps_list
+    r = r[r.epsilon.isin(eps_list)]
+    meths = present(list(METHODS), r)
+    panels = [(p, e) for p in ('PM', 'SR') for e in eps_list]
+    fig, axes = plt.subplots(len(WINDOW_ROWS), len(panels), figsize=(15, 13), sharex=True,
+                             gridspec_kw={'hspace': 0.22, 'wspace': 0.24})
+    ticks = np.round(np.arange(0, beta_max + 1e-9, 0.1), 2)      # data at 0.05 / 0.25 too; ticks every 0.1
+    for i, (col, lab, log) in enumerate(WINDOW_ROWS):
+        for j, (p, e) in enumerate(panels):
+            ax = axes[i, j]
+            window_panel(ax, r[(r.protocol == p) & (r.epsilon == e)], 'beta', meths, col, log)
+            if log:
+                ax.axvspan(-0.025, 0.025, color=GRID, zorder=0)
+            ax.set_xlim(-0.025, beta_max + 0.025)
+            ax.set_xticks(ticks, [f'{b:g}' for b in ticks])
+            if i == 0:
+                ax.set_title(f'{p}, ε = {e:g}', loc='left')
+            if j == 0:
+                ax.set_ylabel(lab)
+            if i == len(WINDOW_ROWS) - 1:
+                ax.set_xlabel('β (share of fake users); 0 = clean')
+    method_legend(fig, meths, y=0.915, ncol=5)
+    header(fig, f'Attack success and error against attack size, β ≤ {beta_max:g}',
+           'Within-source; pooled over sources, targets, IPA and OPA, and seeds. MSE at β = 0 (shaded) is clean '
+           'rounds. ' + WINDOW_NOTE, y=0.985)
+    out.fig(fig, '0_to_05_beta_sweep')
+
+
+def fig_eps_window(root, out, eps_range=(1.0, 6.0), beta_max=0.5):
+    g = load_asr(root, 'breadth')
+    if g is None:
+        return
+    w = g[(g.view == 'within') & (g.attack != 'none') & g.epsilon.between(*eps_range)
+          & (g.beta <= beta_max + 1e-9)]
+    r = asr_rates(w, ['protocol', 'epsilon', 'method'])
+    out.table(r, '1_to_6_epsilon')
+    meths = present(list(METHODS), r)
+    eps = sorted(r.epsilon.unique())
+    fig, axes = plt.subplots(len(WINDOW_ROWS), 2, figsize=(11, 13), sharex=True,
+                             gridspec_kw={'hspace': 0.22, 'wspace': 0.24})
+    for i, (col, lab, log) in enumerate(WINDOW_ROWS):
+        for j, p in enumerate(('PM', 'SR')):
+            ax = axes[i, j]
+            window_panel(ax, r[r.protocol == p], 'epsilon', meths, col, log)
+            ax.set_xscale('log')
+            ax.set_xticks(eps, [f'{e:g}' for e in eps])
+            ax.minorticks_off()
+            if i == 0:
+                ax.set_title(p, loc='left')
+            if j == 0:
+                ax.set_ylabel(lab)
+            if i == len(WINDOW_ROWS) - 1:
+                ax.set_xlabel('ε (privacy budget)')
+    method_legend(fig, meths, y=0.915, ncol=3)
+    header(fig, f'Attack success and error against privacy budget, ε {eps_range[0]:g}–{eps_range[1]:g}',
+           f'Within-source attacked rounds with β ≤ {beta_max:g}; pooled over sources, β, targets, IPA and OPA, '
+           'and seeds.\n' + WINDOW_NOTE, y=0.985)
+    out.fig(fig, '1_to_6_epsilon')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--results-root', default='results/mean_variance_server')
@@ -683,6 +782,8 @@ def main():
     fig_runtime(a, out)
     fig_asr_eps(root, out)
     fig_asr_budget(root, out)
+    fig_beta_window(root, out)
+    fig_eps_window(root, out)
     print(f'{len(out.figs)} figures, {len(out.tables)} tables -> {out.d}')
 
 

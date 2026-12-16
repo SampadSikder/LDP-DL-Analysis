@@ -70,8 +70,7 @@ TOP_DISCREPANT_FRACTION = 0.10
 
 
 def _protocol_params(protocol: str, epsilon: float, domain: int):
-    """(p, q, expected_ones) used for num_ones_scaled/one_deviation and for
-    compute_pi_hat's LDP debiasing inversion, which needs p != q."""
+    """(p, q, expected_ones); expected_ones is used for num_ones_scaled / one_deviation."""
     if protocol == 'OUE':
         p = 0.5
         q = 1.0 / (math.exp(epsilon) + 1.0)
@@ -106,22 +105,6 @@ def _protocol_pq(protocol: str, epsilon: float, domain: int):
     expected_ones = p + (domain - 1) * q
     p_binomial = expected_ones / domain
     return p, q, expected_ones, p_binomial
-
-
-def _estimate_pi_hat(support_binary: np.ndarray, p: float, q: float):
-    observed_freq_j = support_binary.mean(axis=0)
-    denom = p - q
-    if abs(denom) < 1e-12:
-        return observed_freq_j
-    pi_hat_j = np.clip((observed_freq_j - q) / denom, 0.0, 1.0)
-    return pi_hat_j
-
-
-def compute_pi_hat(support_list: np.ndarray, protocol: str, epsilon: float, domain: int):
-    """Server-side reconstructed item distribution, kept for graph metadata."""
-    p, q, _ = _protocol_params(protocol, epsilon, domain)
-    support_binary = (support_list > 0).astype(np.float64)
-    return _estimate_pi_hat(support_binary, p, q), p, q
 
 
 def _k_lookup_table(one_list: np.ndarray, domain: int, p_binomial: float,

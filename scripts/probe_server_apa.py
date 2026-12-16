@@ -42,7 +42,7 @@ from attacker_detector.data.generators.attacks import (
     _olh_server_buckets, apa_quota, choose_server_apa_buckets, perturb_OLH)
 from attacker_detector.data.generators.features import (
     extract_user_level_features_diffstats_style)
-from attacker_detector.data.generators.pca_graph import get_distribution_generator
+from attacker_detector.data.generators.simulate import get_distribution_generator
 from attacker_detector.data.generators.protocols import construct_omega
 
 

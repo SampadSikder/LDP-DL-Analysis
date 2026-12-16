@@ -213,7 +213,7 @@ def simulate(run, processors=4):
     draws, so they are drawn again here with the same seed before the generator runs."""
     from generate_dataset import _resolve_protocol
     from .data.generators import generate_perturbed_data
-    from .data.generators.pca_graph import get_distribution_generator
+    from .data.generators.simulate import get_distribution_generator
 
     seed, n, d = int(run['seed']), int(run['n']), int(run['domain'])
     np.random.seed(seed)

@@ -76,7 +76,7 @@ class Trainer:
         model: PyTorch model to train
         device: Device to train on ('cpu' or 'cuda')
         learning_rate: Optimizer learning rate
-        model_type: Type of model ('mlp', 'gan', 'attention') - affects optimizer config
+        model_type: Type of model ('mlp', 'attention', 'ft_transformer') - affects optimizer config
         epochs: Number of epochs (needed for attention scheduler)
         pos_weight: Positive class weight for BCEWithLogitsLoss. None = auto-compute
     """
@@ -96,9 +96,7 @@ class Trainer:
         self.scheduler = None
         self._pos_weight_override = pos_weight
 
-        if model_type == 'gan':
-            self.optimizer = optim.Adam(model.parameters(), lr=learning_rate, betas=(0.5, 0.999))
-        elif model_type == 'attention':
+        if model_type == 'attention':
             self.optimizer = optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=0.01)
             self.scheduler = optim.lr_scheduler.CosineAnnealingLR(self.optimizer, T_max=epochs)
         elif model_type == 'ft_transformer':
@@ -404,10 +402,10 @@ def run_k_fold_cv(
     ft_config: Optional[dict] = None,
 ) -> dict:
     """
-    Stratified k-fold cross-validation for tabular MLP / attention / GAN / FT-Transformer models.
+    Stratified k-fold cross-validation for tabular MLP / attention / FT-Transformer models.
 
     Args:
-        model_type:   One of 'mlp', 'attention', 'gan', 'ft_transformer'.
+        model_type:   One of 'mlp', 'attention', 'ft_transformer'.
         input_dim:    Number of input features.
         dropout_rate: Dropout rate for the model.
         hidden_sizes: Hidden layer widths, 'mlp' only. None uses the model default.
