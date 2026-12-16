@@ -89,7 +89,7 @@ def wsp_available():
 
 
 def ft_spec():
-    """FT-Transformer arguments of the original runs (scripts/run_extra_eps.sh)."""
+    """FT-Transformer arguments of the original runs (scripts/generate_n500k_sweeps.sh)."""
     return dict(igr.FT_SPEC)
 
 

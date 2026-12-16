@@ -89,7 +89,7 @@ if [[ -z ${GPUS:-} ]]; then
 fi
 GPU_LIST=($GPUS)
 
-# the original runs' FT-Transformer settings (scripts/run_extra_eps.sh), feature set v3, seed 42
+# the original runs' FT-Transformer settings (scripts/generate_n500k_sweeps.sh), feature set v3, seed 42
 FT=(-m ft_transformer --train-samples 500000 --test-samples 60000 --val-size 0.10 --balanced-batches
     --k-folds 0 --epochs 50 --patience 10 --batch-size 256 --lr 0.0005 --d-token 64 --n-heads 8
     --n-layers 3 --ffn-d-multiplier 1.33 --attention-dropout 0.1 --residual-dropout 0.0

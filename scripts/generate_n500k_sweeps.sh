@@ -4,12 +4,12 @@
 #   b015     beta fixed at 0.15, same eps list
 #   higheps  beta 0.05 (as before), eps 1, 1.5, 2, 2.5, 3
 #
-#   nohup bash scripts/run_extra_eps.sh mga-a > run_extra_mga-a.log 2>&1 &
-#   nohup bash scripts/run_extra_eps.sh apa   > run_extra_apa.log   2>&1 &
+#   bash scripts/generate_n500k_sweeps.sh mga-a
+#   bash scripts/generate_n500k_sweeps.sh apa
 # Re-running skips finished datasets and models.
 set -uo pipefail
 
-ATTACK=${1:?usage: run_extra_eps.sh mga-a|apa}
+ATTACK=${1:?usage: generate_n500k_sweeps.sh mga-a|apa}
 PY=/home/boby/miniconda3/envs/attacker-detector/bin/python
 case $ATTACK in
   mga-a) PROTOCOLS=(OUE OLH_Server HST_User HST_Server) ;;

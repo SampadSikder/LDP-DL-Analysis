@@ -301,7 +301,7 @@ def prior_cutoff(beta):
     return math.log((1.0 - beta) / beta)
 
 
-# FT-Transformer arguments of the original runs (scripts/run_extra_eps.sh FT array, --feature-set v3)
+# FT-Transformer arguments of the original runs (scripts/generate_n500k_sweeps.sh FT array, --feature-set v3)
 FT_SPEC = {'d_token': 64, 'n_heads': 8, 'n_layers': 3, 'ffn_d_multiplier': 1.33,
            'attention_dropout': 0.1, 'residual_dropout': 0.0}
 

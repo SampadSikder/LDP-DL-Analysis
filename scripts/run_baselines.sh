@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # FIAD + Diffstats on every protocol / dataset of one data root (the
-# <data_root>/<PROTOCOL> layout run_extra_eps.sh generates), written where
+# <data_root>/<PROTOCOL> layout generate_n500k_sweeps.sh generates), written where
 # scripts/plots/loader.load_baselines_oat reads them:
 #   <results_root>/baselines/<Dataset>_<PROTOCOL>/{fiad,diffstats}/sensitivity_test_results.csv
 #
