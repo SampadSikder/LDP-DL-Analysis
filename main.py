@@ -6,7 +6,7 @@ import pandas as pd
 import torch
 from sklearn.model_selection import train_test_split
 
-from config import (
+from attacker_detector.frequency_oracles.config import (
     DEFAULT_EPOCHS,
     DEFAULT_BATCH_SIZE,
     DEFAULT_LEARNING_RATE,
@@ -19,13 +19,13 @@ from config import (
     DEFAULT_FT_TRANSFORMER_GRID,
 )
 from attacker_detector.models import get_model, FT_TRANSFORMER_HP_KEYS
-from attacker_detector.data import (
+from attacker_detector.frequency_oracles.dataset import (
     load_npy_dataset,
     prepare_npy_data,
     prepare_npy_data_by_dataset_type,
     prepare_npy_data_oat,
 )
-from attacker_detector.data.dataset import apply_feature_set_v3
+from attacker_detector.frequency_oracles.dataset import apply_feature_set_v3
 from attacker_detector.training import Trainer
 from attacker_detector.training.trainer import run_k_fold_cv, run_hp_search_cv
 from attacker_detector.analysis import run_sensitivity_analysis, plot_sensitivity_metric

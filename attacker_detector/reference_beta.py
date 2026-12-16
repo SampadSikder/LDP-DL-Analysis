@@ -327,7 +327,7 @@ def build_split(ds, ds_val, *, source_beta, train_datasets, test_dataset, train_
     scaler; ds.features is replaced by the scaled array), plus 'manifest' and 'scaler'.
     """
     from sklearn.model_selection import train_test_split
-    from .data.dataset import _balanced_per_group, _config_groups
+    from .frequency_oracles.dataset import _balanced_per_group, _config_groups
 
     train_datasets = list(train_datasets)
     if test_dataset in train_datasets and len(train_datasets) > 1:
@@ -551,8 +551,8 @@ def _complete(out_dir):
 def run(args):
     import torch
     from .analysis import plot_sensitivity_metric, run_sensitivity_analysis
-    from .data import load_npy_dataset
-    from .data.dataset import apply_feature_set_v3
+    from .frequency_oracles.dataset import load_npy_dataset
+    from .frequency_oracles.dataset import apply_feature_set_v3
     from .models import FT_TRANSFORMER_HP_KEYS, get_model
     from .training import Trainer
 
@@ -739,7 +739,7 @@ def heldout_positions(data_path, protocol, dataset, test_dataset, test_samples, 
     the balanced view, held-out config rows) -- rebuilt exactly as build_split selects them, from
     config.npy and labels.npy only. Held-out rows come in the order test_predictions.npz stores them."""
     from sklearn.model_selection import train_test_split
-    from .data.dataset import (_CONF_DATASET_TYPE, _CONF_HOLDOUT, _CONF_PROTOCOL, _balanced_per_group,
+    from .frequency_oracles.dataset import (_CONF_DATASET_TYPE, _CONF_HOLDOUT, _CONF_PROTOCOL, _balanced_per_group,
                                _config_groups)
     config = np.load(os.path.join(data_path, 'config.npy'), mmap_mode='r', allow_pickle=False)
     labels = np.load(os.path.join(data_path, 'labels.npy'), mmap_mode='r')

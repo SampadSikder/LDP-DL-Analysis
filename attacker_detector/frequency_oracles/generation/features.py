@@ -5,6 +5,8 @@ import numpy as np
 from scipy.stats import binom, wasserstein_distance
 from scipy.spatial.distance import jensenshannon
 
+from ..protocols import theory
+
 # Every feature is dimensionless and domain-invariant by construction: each
 # scale-dependent quantity is divided by its analytically known scale, derived
 # from (d, p, q) alone. Nothing here is fitted from data or from a simulated
@@ -67,44 +69,6 @@ ANOMALY_THRESHOLD = 1.5
 # a shrinking share as the domain grows, since the number of distinct k scales
 # with sigma_k; a fraction is invariant by construction.
 TOP_DISCREPANT_FRACTION = 0.10
-
-
-def _protocol_params(protocol: str, epsilon: float, domain: int):
-    """(p, q, expected_ones); expected_ones is used for num_ones_scaled / one_deviation."""
-    if protocol == 'OUE':
-        p = 0.5
-        q = 1.0 / (math.exp(epsilon) + 1.0)
-        expected_ones = p + (domain - 1) * q
-    elif protocol in ('OLH', 'OLH_User', 'OLH_Server'):
-        g = int(round(math.exp(epsilon))) + 1
-        p = math.exp(epsilon) / (math.exp(epsilon) + g - 1)
-        q = 1.0 / g
-        expected_ones = p + (domain - 1) * q
-    elif protocol in ('HST_User', 'HST_Server'):
-        p = math.exp(epsilon) / (math.exp(epsilon) + 1.0)
-        q = 1.0 / (math.exp(epsilon) + 1.0)
-        expected_ones = domain / 2.0
-    else:
-        raise ValueError(f"Unknown protocol: {protocol}")
-    return p, q, expected_ones
-
-
-def _protocol_pq(protocol: str, epsilon: float, domain: int):
-    if protocol == 'OUE':
-        p = 0.5
-        q = 1.0 / (math.exp(epsilon) + 1.0)
-    elif protocol in ('OLH', 'OLH_User', 'OLH_Server'):
-        g = int(round(math.exp(epsilon))) + 1
-        p = math.exp(epsilon) / (math.exp(epsilon) + g - 1)
-        q = 1.0 / g
-    elif protocol in ('HST', 'HST_User', 'HST_Server'):
-        p = q = 0.5
-    else:
-        raise ValueError(f"Unknown protocol: {protocol}")
-
-    expected_ones = p + (domain - 1) * q
-    p_binomial = expected_ones / domain
-    return p, q, expected_ones, p_binomial
 
 
 def _k_lookup_table(one_list: np.ndarray, domain: int, p_binomial: float,
@@ -285,8 +249,8 @@ def extract_user_level_features_diffstats_style(
         that order.
     """
     names = feature_names_for(feature_set)
-    _, _, expected_ones = _protocol_params(protocol, epsilon, domain)
-    _, _, _, p_binomial = _protocol_pq(protocol, epsilon, domain)
+    expected_ones = theory.expected_ones(protocol, epsilon, domain)
+    p_binomial = theory.p_binomial(protocol, epsilon, domain)
 
     one_list = np.asarray(one_list, dtype=np.float64)
 
@@ -302,20 +266,14 @@ def extract_user_level_features_diffstats_style(
     # unchanged, so results are identical to a whole-matrix computation.
     chunks = _row_chunks(n, domain)
 
-    # Pass 1 -- per-item totals. Rows are accumulated in order (_add_rows), the
-    # same summation order as support.sum(axis=0) over the whole matrix.
-    item_counts = np.zeros(domain, dtype=np.float64)       # raw support (HST: signed)
-    reported_counts = np.zeros(domain, dtype=np.float64)   # reports that support each item
+    # Compare support counts with n * p_binomial. HST contributions have magnitude c.
+    reported_counts = np.zeros(domain, dtype=np.float64)
     for a, b in chunks:
         S = np.asarray(support_list[a:b], dtype=np.float64)
-        item_counts = _add_rows(item_counts, S)
         reported_counts = _add_rows(reported_counts, (S > 0).astype(np.float64))
 
-    # Every item is equally likely to be reported under complete ignorance of
-    # true item popularity -- the only baseline computable without the true
-    # (never-observed-at-inference) distribution. See module docstring.
     expected_item_counts = n * p_binomial
-    item_frequency_ratio = item_counts / (expected_item_counts + 1e-10)
+    item_frequency_ratio = reported_counts / (expected_item_counts + 1e-10)
     anomalous_items = item_frequency_ratio > ANOMALY_THRESHOLD
 
     # Pass 2 -- per-user features, one slice of rows at a time.

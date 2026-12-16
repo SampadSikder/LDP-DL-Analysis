@@ -24,10 +24,11 @@ import time
 import numpy as np
 import pandas as pd
 
-from config import DATASET_CONFIGS
-from generate_dataset import ATTACK_H_AO, _oat_seed, _resolve_protocol
+from attacker_detector.frequency_oracles.config import DATASET_CONFIGS
+from attacker_detector.frequency_oracles.generation.design import ATTACK_H_AO, DEFAULT_ATTACK, _oat_seed
+from attacker_detector.frequency_oracles.protocols.names import _resolve_protocol
 from attacker_detector.analysis.sensitivity import sensitivity_table_from_counts
-from attacker_detector.data.dataset import (
+from attacker_detector.frequency_oracles.dataset import (
     _CONF_TARGET_SET_SIZE,
     _CONF_ATTACKER_RATIO,
     _CONF_PROTOCOL,
@@ -36,7 +37,7 @@ from attacker_detector.data.dataset import (
     _CONF_DATASET_TYPE,
     _CONF_N,
 )
-from attacker_detector.data.generators import generate_perturbed_data
+from attacker_detector.frequency_oracles.generation.simulate import generate_perturbed_data
 from attacker_detector.DiffStats import diffstats_detect
 from attacker_detector.FIAD import fiad_detect
 
@@ -99,9 +100,11 @@ def plan_runs(args) -> tuple:
         groups = _config_groups_from_npy(args.data_path)
         attack = None
     if attack is None:
-        attack = 'apa-approx'
+        attack = DEFAULT_ATTACK
         print(f"  [WARN] the dataset does not record its attack; assuming the generator "
               f"default --attack {attack}")
+    if attack not in ATTACK_H_AO:
+        raise ValueError(f"Unsupported attack {attack!r} in {design_path}. Use an APA or MGA-A dataset.")
 
     datasets = {d for d in (args.dataset, args.test_dataset, args.eval_dataset) if d}
     runs = []

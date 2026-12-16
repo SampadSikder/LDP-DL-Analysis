@@ -650,7 +650,7 @@ def story(T, notes, w):
     r, x, ft = notes.get('label_r'), notes.get('xgb_top'), notes.get('ft')
     w('## Summary\n')
     w('The detector started from sixteen per-user features (`FEATURE_NAMES`, '
-      '`attacker_detector/data/generators/features.py`). Four candidate features were analysed with them: overlap_count, '
+      '`attacker_detector/frequency_oracles/generation/features.py`). Four candidate features were analysed with them: overlap_count, '
       'block_projection, block_overlap and excess_share; all twenty appear in sections 1 and 2.\n')
     if r is not None:
         m = r.assign(a=r.r.abs())

@@ -4,7 +4,7 @@ One LDP run (defaults: zipf, eps=1, beta=0.05, r=10, r'=4, n=50k). Every fake
 user's buckets and r'-subset are fixed once; three bucket rules are then
 compared on exactly those choices:
 
-  mga-a   bucket covering the most of the user's targets (current generator)
+  mga-a   bucket covering the most of the user's targets
   user    S-APA, per-user strict count matching (choose_server_apa_buckets 'user')
   hist    S-APA, population-level quota (choose_server_apa_buckets 'hist')
 
@@ -22,7 +22,6 @@ MGA-A's gain.
 """
 
 import argparse
-import math
 import os
 import sys
 import time
@@ -38,19 +37,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from multiprocessing import Pool
 from functools import partial
 
-from attacker_detector.data.generators.attacks import (
-    _olh_server_buckets, apa_quota, choose_server_apa_buckets, perturb_OLH)
-from attacker_detector.data.generators.features import (
+from attacker_detector.frequency_oracles.protocols.common import apa_quota
+from attacker_detector.frequency_oracles.protocols.olh import _olh_server_buckets, choose_server_apa_buckets, perturb_OLH
+from attacker_detector.frequency_oracles.generation.features import (
     extract_user_level_features_diffstats_style)
-from attacker_detector.data.generators.simulate import get_distribution_generator
-from attacker_detector.data.generators.protocols import construct_omega
+from attacker_detector.frequency_oracles.generation.simulate import get_distribution_generator
+from attacker_detector.frequency_oracles.protocols.theory import construct_omega, olh_params
 
 
 def hash_all(n, g, domain, processes):
     with Pool(processes=processes) as pool:
         rows = pool.map(partial(_olh_server_buckets, g=g, domain=domain),
                         [(i, i) for i in range(n)], chunksize=256)
-    buckets = np.empty((n, domain), dtype=np.uint8)
+    buckets = np.empty((n, domain), dtype=np.uint16)
     for i, row in rows:
         buckets[i] = row
     return buckets
@@ -78,8 +77,7 @@ def main():
     np.random.seed(args.seed)
     X, _ = get_distribution_generator(args.dataset)(n, d, seed=args.seed)  # same RNG path as the generator
     targets = np.sort(np.random.choice(d, size=args.targets, replace=False))
-    g = int(round(math.exp(eps))) + 1
-    p = math.exp(eps) / (math.exp(eps) + g - 1)
+    g, p, _, _ = olh_params(eps)
     m = int(round(n * args.ratio))
     start = n - m
 
@@ -89,14 +87,14 @@ def main():
 
     # Genuine reports: perturbed true buckets, as the generator builds them.
     Y = perturb_OLH(X, np.arange(n), g, eps)
-    genuine = (buckets == Y[:, None].astype(np.uint8))
+    genuine = (buckets == Y[:, None])
     fake_b = buckets[start:]
     subsets = np.array([np.random.choice(targets, args.splits, replace=False)
                         for _ in range(m)])
     sizes = np.stack([(fake_b == b).sum(1) for b in range(g)], axis=1)
     tb = np.take_along_axis(fake_b, subsets, axis=1)
     coverage = np.stack([(tb == b).sum(1) for b in range(g)], axis=1)
-    omega = construct_omega(eps, d, 'OLH_Server')
+    omega = construct_omega(eps, d, 'OLH_Server', g=g)
     quota = apa_quota(m, omega)
 
     rules = {
@@ -111,7 +109,7 @@ def main():
     rows = []
     for name, chosen in rules.items():
         support = genuine.copy()
-        support[start:] = fake_b == chosen[:, None].astype(np.uint8)
+        support[start:] = fake_b == chosen[:, None]
         counts = support.sum(1)
         fake_k, gen_k = counts[start:], counts[:start]
 

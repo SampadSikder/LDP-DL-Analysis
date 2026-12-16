@@ -1,17 +1,58 @@
 # LDP Attacker Detection
 
-A deep learning-based attacker detection system for Local Differential Privacy (LDP) protocols.
+Deep-learning detection of fake users who poison Local Differential Privacy (LDP) protocols, compared with
+published defences. Two protocol families are covered:
 
-## Models
+- **Frequency oracles** (OUE, OLH, HST): a detector scores every user's report as genuine or fake.
+- **Mean / variance estimation** (SR, PM): removal and recovery methods restore the server's estimate.
 
-| Model | Description |
-|-------|-------------|
-| `mlp` | Multi-layer perceptron with BatchNorm and Dropout |
-| `gan` | GAN-style discriminator with LayerNorm |
-| `attention` | Transformer-style with per-feature embeddings and multi-head attention |
-| `ft_transformer` | Feature Tokenizer + pre-norm Transformer (Gorishniy et al. 2021) with ReGLU FFN |
-| `gat` | 3-layer Graph Attention Network with multi-head attention and composite loss |
-| `graphsage` | 3-layer GraphSAGE with mean aggregation |
+## Pipeline
+
+```mermaid
+flowchart TD
+    DF[("datasets: zipf, emoji, fire")] --> PF
+    DM[("datasets/mean_variance: taxi, income, retirement")] --> PM
+    subgraph FO["Frequency oracles"]
+        PF["Protocols: OUE, OLH user / server, HST user / server"] --> GF["Generation: clean and poisoned runs, per-user features"]
+    end
+    subgraph MV["Mean / variance"]
+        PM["Protocols: SR, PM"] --> GM["Generation: clean and poisoned rounds"]
+    end
+    GF -- "features.npy, labels.npy, config.npy" --> MO
+    GM -- "round store" --> MO
+    subgraph LE["Learning"]
+        MO["Models"] --> TR["Training"] --> EV["Evaluation"]
+    end
+    EV -- "checkpoints, thresholds, scores" --> AF["Frequency oracles: baselines FIAD and Diffstats, IGR, studies"]
+    EV --> AM["Mean / variance: baselines, attack validation, comparisons"]
+    AF --> OUT["Tables (csv) and figures (png)"]
+    AM --> OUT
+```
+
+## Repository layout
+
+The package is being reorganised into one module per stage of the pipeline. Protocols and dataset generation
+of the frequency oracles have moved; the remaining parts keep their old place for now and will follow
+(models, training and evaluation into a shared module, baselines and studies into `frequency_oracles/`).
+
+| Path | Contents |
+|---|---|
+| `generate_dataset.py`, `main.py` | Command-line entry points of the frequency oracles: dataset generation, training and evaluation |
+| `attacker_detector/paths.py` | Repository locations (`REPO_ROOT`, `DATASETS_DIR`, `RESULTS_DIR`) |
+| `attacker_detector/frequency_oracles/config.py` | Dataset sizes and domains, default grids and training defaults |
+| `attacker_detector/frequency_oracles/dataset.py` | Loading a generated dataset, feature set v3, splits by LDP run |
+| `attacker_detector/frequency_oracles/protocols/` | `theory.py` (every protocol constant and the theoretical genuine report), `oue.py`, `olh.py` (user and server variants), `hst.py` (user and server variants), `common.py` (APA count quotas), `names.py` (protocol labels) |
+| `attacker_detector/frequency_oracles/generation/` | `distributions.py` (item generators), `simulate.py` (one LDP run with or without poisoning), `features.py` (per-user features), `design.py` (run plan and seeds), `cli.py` (the generator behind `generate_dataset.py`), `tools/` (finalize, merge, sample, repair) |
+| `attacker_detector/models/`, `training/`, `analysis/` | MLP, attention and FT-Transformer detectors; training loop; per-setting metrics |
+| `attacker_detector/reference_beta.py`, `utility_threshold.py` | Training at one attacker share with a threshold selected on validation runs |
+| `attacker_detector/FIAD.py`, `DiffStats.py`, `baselines.py`, `igr.py` | Baseline detectors and the item gain ratio |
+| `attacker_detector/*_study.py`, `*_table.py`, `feature_analysis.py` | Study drivers (see [Studies](#studies)) |
+| `attacker_detector/mean_variance/` | Mean / variance benchmark (own README) |
+| `scripts/` | Server launchers, figure builders, `mean_variance/` and `igr/` command lines |
+| `tests/` | Unit tests, one folder per suite |
+
+`attacker_detector/wsp/` and `scripts/wsp/` are a separate add-on that is not part of the reorganisation; it
+still refers to the old module paths and does not import at the moment.
 
 ## Installation
 
@@ -20,104 +61,139 @@ conda env create -f environment.yml
 conda activate attacker-detector
 ```
 
-## Required Datasets
+`environment.yml` installs PyTorch from a CUDA wheel index; the file has a commented line for a CPU-only install.
+Training uses a GPU when `torch.cuda.is_available()` and the CPU otherwise.
 
-To generate LDP distributions, the real dataset files must be placed in a `datasets` folder in the project root:
-- `datasets/zipf.npy` — Zipf dataset
-- `datasets/emoji.npy` — Emoji dataset
-- `datasets/fire.csv` — Fire dataset (must contain `Unit_ID` column)
+## Required datasets
 
-## Dataset Generation
+Place the source data in a `datasets` folder in the project root:
 
-Generate LDP attack detection training data. Output is a **directory** of `.npy` files with pre-normalized (z-score) features.
+- `datasets/zipf.npy`: Zipf dataset
+- `datasets/emoji.npy`: Emoji dataset
+- `datasets/fire.csv`: Fire dataset (must contain a `Unit_ID` column)
+- `datasets/mean_variance/`: taxi, income and retirement data for the mean / variance benchmark
+
+## Frequency oracles: dataset generation
+
+`generate_dataset.py` simulates LDP runs with fake users and writes one row of features per user. The output
+is a **directory** of `.npy` files.
 
 ```bash
 # Generate with defaults
 python generate_dataset.py -o output/my_dataset
 
-# Custom configuration
+# Custom grid
 python generate_dataset.py -o output/custom \
-    --protocols OUE OLH HST_Server \
+    --protocols OUE OLH_Server OLH_User HST_User --attack apa \
     --epsilons 0.5 1.0 2.0 \
     --datasets zipf emoji fire \
     --ratios 0.10 0.15 0.20 \
     --experiments 5 \
     --workers 4
+
+# One-at-a-time design with APA, 14-column features and held-out runs for testing
+python generate_dataset.py -o output/oat_apa/OUE --protocols OUE \
+    --design oat --attack apa --feature-set v2 --holdout-replicates 2
 ```
 
-### Output Directory Format
+### Protocols and attacks
+
+| Protocol label | Meaning |
+|---|---|
+| `OUE` | Optimized unary encoding |
+| `OLH_User`, `OLH_Server` | Optimized local hashing. `OLH_User`: every user picks its own hash, so a fake user searches for a hash that maps many targets into one bucket. `OLH_Server`: the server assigns the hash, so a fake user only chooses the bucket it reports. The bare label `OLH` runs the server variant |
+| `HST_User`, `HST_Server` | One signed bit against a public random vector. `HST_User`: a fake user also crafts its vector. `HST_Server`: the vector is given, so a fake user only chooses the bit |
+
+| `--attack` | Fake users |
+|---|---|
+| `apa` (default) | APA assigns support-count targets from the protocol's theoretical histogram. On `OLH_Server`, S-APA greedily selects user–bucket pairs by target coverage while filling the count quotas. Some quotas may be infeasible with server-assigned hashes. |
+| `mga-a` | Explicit MGA-A comparison. On `OLH_Server`, each fake user chooses a bucket with maximum target coverage without a population quota. |
+
+`HST_Server` supports only `--attack mga-a`. Run it separately from APA experiments.
+`OLH_User` simulates a search over 1,000,000 seeds. Its score rewards target coverage and penalizes
+the absolute difference between bucket size and assigned support count.
+
+### Output directory
 
 | File | Description |
 |------|-------------|
-| `features.npy` | `(N, 16)` float32 — z-score normalized feature matrix |
-| `labels.npy` | `(N,)` float32 — binary labels (0 = benign, 1 = attacker) |
-| `config.npy` | `(N, 9)` object — per-row config: `[target_set_size, attacker_ratio, protocol, splits, epsilon, dataset_type, n, experiment_id, row_in_experiment]` |
-| `norm_stats.json` | Feature means, stds, and names used for normalization |
-| `metadata.npz` | Per-experiment metadata (π̂, π_true, p, q, support tensors), keyed by `experiment_id` |
+| `features.npy` | `(N, F)` float32, z-score normalized feature matrix; `F` = 16 for feature set `v1`, 14 for `v2` |
+| `labels.npy` | `(N,)` float32, binary labels (0 = genuine, 1 = fake) |
+| `config.npy` | `(N, 10)` object, per-row setting: `[target_set_size, attacker_ratio, protocol, splits, epsilon, dataset_type, n, experiment_id, row_in_experiment, holdout]` |
+| `norm_stats.json` | Feature names, means and standard deviations used for the normalization |
+| `design.json` | The run plan: design, attack, feature set, every setting with its replicates and seeds |
 
-`n`, `experiment_id`, and `row_in_experiment` exist purely for post-training analysis and for indexing
-back into `metadata.npz` — never fed to the model (`main.py` builds `X_train`/`X_val`/`X_test` from
-`features.npy` only). `experiment_id` matches the integer used in `metadata.npz`'s `graph_{id:06d}_*` keys
-(that on-disk naming is an unrelated storage detail); `row_in_experiment` is that row's position (0..n-1)
-within its own experiment, letting you recover its raw support vector from `metadata.npz`.
+The `config.npy` columns are never fed to a model. `experiment_id` identifies the LDP run a row comes from,
+`row_in_experiment` its position in that run, and `holdout` = 1 marks runs that training never uses (the column is
+absent in older datasets).
 
-### Dataset Generation CLI Arguments
+### Generation arguments
 
 | Argument | Description | Default |
 |----------|-------------|---------|
-| `--output`, `-o` | Output directory path | *required* |
-| `--protocols` | LDP protocols: `OUE`, `OLH`, `HST_User`, `HST_Server` | `['OUE', 'OLH']` |
-| `--epsilons` | Privacy parameters | `[0.5, 0.7, 1.0, 1.5]` |
-| `--datasets` | Dataset types: `zipf`, `emoji`, `fire` | all three |
-| `--ratios` | Attacker ratios | `[0.10, 0.15, 0.20]` |
-| `--target-sizes` | Target set sizes | `[2, 4, 6, 8]` |
-| `--splits` | Split values | `[2, 4, 6, 8]` |
-| `--experiments` | Experiments per config | 5 |
-| `--full-scale` | Use full-scale dataset sizes | False |
-| `--n` | Override number of users | None |
-| `--workers` | Outer ProcessPoolExecutor workers (OUE/HST) | 4 |
-| `--inner-processors` | Inner parallel processes per task | 4 |
-| `--save-every` | Flush to disk every N completed tasks | 50 |
+| `--output`, `-o` | Output directory | *required* |
+| `--protocols` | `OUE`, `OLH`, `OLH_User`, `OLH_Server`, `HST_User`, `HST_Server` | `OUE OLH` |
+| `--epsilons` | Privacy budgets | `0.5 0.7 1.0 1.5` |
+| `--datasets` | `zipf`, `emoji`, `fire` | all three |
+| `--ratios` | Share of fake users | `0.10 0.15 0.20` |
+| `--target-sizes` | Target set sizes | `2 4 6 8` |
+| `--splits` | Number of targets each fake user supports | `2 4 6 8` |
+| `--experiments` | Runs per setting | 5 |
+| `--attack` | `apa`, `mga-a` | `apa` |
+| `--feature-set` | `v1` (16 columns) or `v2` (14 columns) | `v1` |
+| `--block-candidates` | `v2` only: number of highest-scoring items searched for the target block | 16 |
+| `--design` | `grid` = full cross product; `oat` = each of ε, ratio, target size and splits swept on its own around the `--default-*` values | `grid` |
+| `--default-epsilon`, `--default-ratio`, `--default-target-size`, `--default-splits` | Centre of the one-at-a-time design | |
+| `--balance-attackers A` | Training runs per setting = ceil(A / (ratio · n)); overrides `--experiments` | None |
+| `--holdout-replicates` | Extra runs per setting marked `holdout` = 1 | 0 |
+| `--replicate-offset` | First replicate index, so a supplementary dataset (for example validation runs) never repeats a run | 0 |
+| `--role` | Recorded in `design.json`; `validation` marks validation runs for `main.py --val-data` | `dataset` |
+| `--full-scale` | Use the full dataset sizes | False |
+| `--n`, `--domain` | Override the number of users / the domain size | None |
+| `--seed` | Random seed | 42 |
+| `--workers` | Outer worker processes (OUE and HST tasks) | 4 |
+| `--inner-processors` | Processes inside one task (OUE perturbation, OLH hashing) | 4 |
+| `--olh-parallel` | Run OLH tasks in the outer pool too, with one inner process | False |
+| `--tasks-per-worker` | Tasks a worker runs before it is replaced (use 1 or 2 for very large `n`) | 50 |
+| `--save-every` | Flush results to disk every N finished tasks | 20 |
 
-### Feature Set
+OLH tasks run one after another in the main process unless `--olh-parallel` is given, because they already use
+an inner process pool for hashing.
 
-The 16 per-user features follow the DiffStats methodology, extended so every baseline they're scored
-against is derivable purely from public information — `(ε, protocol, domain)` alone — never from the
-true un-perturbed distribution or a simulated "ideal" reference, since a deployed server never observes
-either of those (that's what LDP protects). Two baselines are used, both purely analytic:
+Maintenance tools for generated datasets live in `attacker_detector/frequency_oracles/generation/tools/` and run as
+modules, for example `python -m attacker_detector.frequency_oracles.generation.tools.merge_datasets --help`
+(`finalize_dataset`, `merge_datasets`, `sample_dataset`, `repair_metadata_zip`).
 
-- **k-value baseline**: `binom.pmf(k, domain, p_binomial)`, where `p_binomial` is derived exactly the
-  way `construct_omega` (`attacker_detector/data/generators/protocols.py`) derives it per protocol.
-- **Item-level baseline**: every item is equally likely to be reported with probability `p_binomial`
-  under complete ignorance of true item popularity — the only baseline computable without data that
-  isn't available at inference time. This carries no true item-popularity signal by itself, but is
-  still discriminative *per user*: all attackers in an experiment target the same small `target_set`,
-  so their individual deviations from this shared baseline are correlated across attacker rows, while a
-  benign user's deviation reflects only their own independently-drawn item.
+### Feature sets
 
-An empirically-estimated baseline (computed from the attacked reports themselves) doesn't have this
-property — at high attacker ratios it shifts toward the attack, and anomaly scores can invert (attackers
-end up looking *less* anomalous than honest users). The analytic baseline can't be contaminated that way.
+| Set | Columns | Where it is built |
+|---|---|---|
+| `v1` | 16 | at generation (`--feature-set v1`) |
+| `v2` | 14: `v1` without four k-features that are fixed functions of the user's count deviation, plus two target-block features, `block_projection` and `block_overlap`: how strongly the user supports the block of candidate items whose counts move together | at generation (`--feature-set v2`) |
+| `v3` | 4: `block_projection`, `block_overlap`, `one_deviation` (each centred and scaled by median and IQR within its LDP run) and `excess_share` (observed minus binomial share of users at the same count) | at load time from a `v2` dataset (`main.py --feature-set v3`) |
 
-**HST caveat.** The two HST generators in attacks.py compute `one_list` differently:
+### Protocol reference for detection
 
-- **`HST_Server`** counts the items the report actually supports (`s_i(v) · y > 0`). That is `k+` when
-  `y > 0` and `d − k+` when `y < 0`, the same set the item-level features read. Before commit `51a48b3` it
-  counted the `+1`s in the user's *public random sign vector*, which is unrelated to the report.
-- **`HST_User`** still counts the `+1`s in `s_i` (`HST_Users`, `np.sum(s_vectors == 1, axis=1)`). Fake
-  users always send `y = +c`, so for them this count equals the support size. For the genuine users who
-  send `y = −c` (about half), it equals `d − support size`. A model can see that mismatch by comparing a
-  `one_list` feature (`num_ones_scaled`, the `k_*` features) with a support-size feature
-  (`support_entropy_scaled`), and the mismatch marks the user as genuine. **`HST_User` results are
-  inflated by this label leak** until the count is changed to `np.sum(support_list > 0, axis=1)`, as in
-  `HST_Server`.
+[Protocol formulas](attacker_detector/frequency_oracles/protocols/theory.py) determine the reference
+support rate $\pi_0$ from public parameters. Here $d$ is the domain size and $g$ is the OLH bucket count.
 
-Measured one feature at a time, the 9 features derived from `one_list` / the k-value baseline carry
-near-zero signal for HST (AUC ≈ 0.50–0.57, vs. ≈ 0.6–0.9 for the same features under OUE). This was
-measured with the old `HST_Server` count and has not been re-measured since the fix. The `HST_User` leak
-does not show up in that test, because it needs two features together. When features are used one at a
-time, only the item-level features (`overlap_anomalous_items_ratio`, `max_item_freq_ratio`,
-`mean_item_freq_ratio`, `support_entropy_scaled`, `user_theoretical_deviation`) keep any signal under HST.
+| Protocol | Reference support rate $\pi_0$ |
+|---|---|
+| OUE | $(1/2 + (d-1)/(e^\epsilon+1))/d$ |
+| OLH | $(p+(d-1)/g)/d$, where $p=e^\epsilon/(e^\epsilon+g-1)$ |
+| HST | $1/2$ |
+
+OLH uses $1/(e^\epsilon+g-1)$ for reporting a particular wrong bucket and $1/g$ for supporting
+an unrelated item. The default bucket count is $g=\mathrm{round}(e^\epsilon)+1$.
+
+For a report supporting $k$ items, the reference mass $p_0(k)$ comes from
+$\mathrm{Binomial}(d,\pi_0)$. The run supplies the observed share $\hat p(k)$.
+`excess_share` measures $\hat p(k)-p_0(k)$. For example, an observed share of 0.24
+and a reference mass of 0.052 give an excess of 0.188. Changing the attacker share
+can change the observation while the reference stays fixed.
+
+The block features rank items by positive deviations from the expected support count
+$n\pi_0$. They use up to 16 candidates by default and measure co-occurrence across reports.
 
 ### Domain-Invariant Scaling
 
@@ -148,14 +224,6 @@ overcorrects — measured across d = 296/1024/1496, `wasserstein ÷ d` left a 0.
 rather than a fixed count. A fixed count would flag a shrinking share as `d` grows, since the number
 of distinct k scales with `σ_k`.
 
-**No simulated "ideal" reference is generated any more.** Earlier versions of this extractor sampled a
-synthetic un-attacked population (`build_normal_lists_from_mechanism_stochastic`) purely to estimate
-`item_probabilities` empirically. That sampling assigns each user's reported items *uniformly at random*
-among the domain — so, in expectation, it was always estimating the same `p_binomial` this version
-computes in closed form, just noisily and at the cost of an `O(n·domain)` simulation per experiment.
-Computing it directly is strictly better: exact, free, and (unlike a simulated reference) something a
-real server could reproduce from public parameters alone.
-
 `std_item_freq_ratio` and `overlap_anomalous_items_count` are deliberately excluded — the former still
 drifts across domains even after scaling, the latter's ratio form carries the same signal, scale-free.
 `theoretical_probability_k` is also dropped — identical to `k_theoretical_frequency` by construction.
@@ -163,87 +231,16 @@ drifts across domains even after scaling, the latter's ratio form carries the sa
 Features that depend only on the user's `k` are computed once per distinct `k` and indexed per user,
 rather than recomputed for every user in the experiment.
 
-## PCA Graph Dataset Generation
+## Frequency oracles: training (`main.py`)
 
-Generate LDP attack detection training data using PCA and kNN graph extraction, outputting a list of PyTorch Geometric `Data` objects.
+Train and evaluate a detector on a generated dataset directory. Supports k-fold cross-validation, early stopping
+and cross-dataset generalization.
 
-The script applies PCA to the per-user perturbed `support_list` matrix (shape `n × domain`) and retains a fixed number of components (default: 16). A kNN graph is then built using these PCA features, and density and influence graph features are extracted for each user node.
-
-```bash
-# Generate with defaults
-python generate_dataset_pca.py --output dataset_pca.pt
-
-# Custom configuration
-python generate_dataset_pca.py --output pca.pt \
-    --protocols OUE OLH_Server HST_User HST_Server \
-    --epsilons 0.5 1.0 2.0 \
-    --datasets zipf emoji fire \
-    --ratios 0.10 0.15 0.20 \
-    --experiments 5 \
-    --workers 4 \
-    --inner-processors 4
-```
-
-### PCA Graph Dataset CLI Arguments
-
-| Argument | Description | Default |
-|----------|-------------|---------|
-| `--output`, `-o` | Output `.pt` file path | *required* |
-| `--protocols` | LDP protocols: `OUE`, `OLH`, `OLH_User`, `OLH_Server`, `HST_User`, `HST_Server` | `['OUE', 'OLH']` |
-| `--epsilons` | Privacy parameters | `[0.5, 0.7, 1.0, 1.5]` |
-| `--datasets` | Dataset types: `zipf`, `emoji`, `fire` | all three |
-| `--ratios` | Attacker ratios | `[0.10, 0.15, 0.20]` |
-| `--target-sizes` | Target set sizes | `[2, 4, 6, 8]` |
-| `--splits` | Split values | `[2, 4, 6, 8]` |
-| `--experiments` | Experiments per config | 5 |
-| `--full-scale` | Use full-scale dataset sizes | False |
-| `--n` | Override number of users | None |
-| `--domain` | Override domain size | None |
-| `--pca-dim` | Number of PCA components to retain | 16 |
-| `--knn-k` | Number of neighbors for kNN graph | 10 |
-| `--workers` | Outer ProcessPoolExecutor workers (OUE/HST) | 4 |
-| `--inner-processors` | Inner parallel processes per task | 4 |
-| `--append` | Append to existing output file | False |
-
-### Output `.pt` Format
-
-The output file is a list of PyTorch Geometric `torch_geometric.data.Data` objects. Each object represents an experiment run:
-```python
-Data(
-    x=FloatTensor[n, 24],        # Node features
-    edge_index=LongTensor[2, E],   # Symmetric kNN edges
-    y=FloatTensor[n],            # Labels: 0 = benign, 1 = attacker
-    # Graph-level metadata:
-    epsilon=float,
-    protocol=str,
-    dataset_type=str,
-    ratio=float,
-    target_set_size=int,
-    splits=int,
-    pca_variance_explained=float
-)
-```
-
-### Node Feature Composition (40 Dims)
-
-| Feature Block | Dims | Description |
-|--------------|------|-------------|
-| PCA coordinates | 32 (or `pca_dim`) | `pc_0` ... `pc_31` |
-| Density features | 4 | `avg_knn_dist`, `local_density`, `relative_density`, `knn_dist_std` |
-| Influence features | 3 | `in_degree`, `degree_centrality`, `hub_score` |
-| Epsilon | 1 | Epsilon value (broadcasted to all nodes) |
-
-### Parallelism
-
-- **OUE, HST_User, HST_Server** tasks are executed in parallel via `ProcessPoolExecutor` with `--workers` controlling concurrency.
-- **OLH, OLH_User, OLH_Server** tasks run **sequentially** in the main process because OLH protocols already use inner `multiprocessing.Pool` for hash-function search and user-seed processing. Nesting process pools would cause deadlocks or excessive resource contention.
-
-
-
-
-## Training (`main.py`)
-
-Train and evaluate tabular attacker detection models on the NPY dataset directory (output of `generate_dataset.py`). Supports k-fold cross-validation, early stopping, and cross-dataset generalization.
+| Model (`--model`) | Description |
+|-------|-------------|
+| `mlp` | Multi-layer perceptron with BatchNorm and Dropout |
+| `attention` | Transformer-style with per-feature embeddings and multi-head attention |
+| `ft_transformer` | Feature Tokenizer + pre-norm Transformer (Gorishniy et al. 2021) with ReGLU FFN |
 
 ```bash
 # Train MLP with k-fold CV + final training
@@ -277,42 +274,55 @@ python main.py -d output/my_dataset -m ft_transformer --protocol OUE \
     --max-samples 200000 -o results/ft_transformer/OUE/train_zipf+emoji_test_fire
 ```
 
-### Training Pipeline
+### Training pipeline
 
-1. **Load NPY dataset** from directory (features are pre-normalized), then optionally filter by `--protocol` / `--dataset` and subsample with `--max-samples`
-2. **Split data** into train / val / test (stratified)
-3. **K-fold CV** on train+val, with HP grid search by default (`--k-folds`, `--no-hp-search`)
-4. **Final training** with early stopping on val F1 (`--patience`), using the best HP config found by CV
-5. **Test evaluation** + sensitivity analysis with config metadata
+1. **Load the dataset** from its directory (features are already normalized), then optionally filter by
+   `--protocol` / `--dataset` and subsample with `--max-samples`
+2. **Split** into train / val / test (stratified). A one-at-a-time dataset is split by LDP run instead: train and
+   validation rows come from training runs, test rows from held-out runs
+3. **K-fold CV** on train+val, with a hyperparameter grid search by default (`--k-folds`, `--no-hp-search`)
+4. **Final training** with early stopping on validation F1 (`--patience`), using the best configuration found by CV
+5. **Test evaluation** and per-setting metrics (`sensitivity_test_results.csv`)
 
-### CLI Arguments
+### Training arguments
 
 | Argument | Description | Default |
 |----------|-------------|---------|
-| `--data-path`, `-d` | Path to NPY dataset directory | *required* |
-| `--model`, `-m` | Model type: `mlp`, `gan`, `attention`, `ft_transformer` | *required* |
+| `--data-path`, `-d` | Dataset directory | *required* |
+| `--model`, `-m` | `mlp`, `attention` or `ft_transformer` (required unless `--baseline` is given) | None |
+| `--feature-set` | `stored` = the columns in `features.npy`; `v3` = the four per-run features, built from a `v2` dataset at load time | `stored` |
 | `--protocol` | Keep only rows with this protocol (exact string stored in `config.npy`, e.g. `OUE`, `OLH_Server`, `HST_User`, `HST_Server`) | None (all) |
-| `--dataset` | Keep only rows with this dataset type: `zipf`, `emoji`, `fire`. `--training-method none` only | None (all) |
-| `--max-samples` | Stratified random subsample to at most this many rows, after filtering and before the train/val/test split | None (all) |
+| `--dataset` | Keep only rows with this dataset type. `--training-method none` only | None (all) |
+| `--max-samples` | Stratified random subsample to at most this many rows, after filtering and before the split. Ignored for one-at-a-time datasets | None (all) |
+| `--train-samples`, `--test-samples` | One-at-a-time datasets: train + val rows (50/50 fake / genuine inside every setting) and headline test rows from held-out runs | 500000, 60000 |
 | `--epochs`, `-e` | Max training epochs | 5 |
 | `--batch-size`, `-b` | Batch size | 256 |
-| `--lr` | Learning rate (fallback when HP search is skipped, or for values not in the grid) | 0.001 |
-| `--dropout` | Dropout rate (fallback when HP search is skipped, or for values not in the grid) | 0.2 |
+| `--balanced-batches` | Every training batch is half fake, half genuine | False |
+| `--lr` | Learning rate (used directly when the search is skipped) | 0.001 |
+| `--dropout` | Dropout rate (used directly when the search is skipped) | 0.2 |
 | `--hidden-sizes` | MLP hidden layer widths, comma-separated, e.g. `--hidden-sizes 64,32,16` | pyramid rule (see below) |
+| `--d-token`, `--n-heads`, `--n-layers`, `--ffn-d-multiplier`, `--attention-dropout`, `--residual-dropout` | FT-Transformer settings; each pins its axis during the search | None |
 | `--test-size` | Test split ratio (only for `none` mode) | 0.2 |
 | `--val-size` | Validation fraction (carved from train) | 0.15 |
-| `--k-folds` | K-fold CV folds (0 to skip CV entirely) | 5 |
+| `--k-folds` | K-fold CV folds (0 skips CV) | 5 |
 | `--patience` | Early stopping patience (epochs) | 10 |
 | `--cv-only` | Run only k-fold CV, skip final training | False |
-| `--no-hp-search` | Skip HP grid search; use `--lr`/`--dropout`/`--pos-weight` directly for CV and final training | False |
-| `--hp-lr` | Learning rate values to grid-search, e.g. `--hp-lr 0.0005 0.001 0.003` | `config.DEFAULT_TABULAR_HP_GRID['lr']` |
-| `--hp-dropout` | Dropout values to grid-search, e.g. `--hp-dropout 0.1 0.2 0.3` | `config.DEFAULT_TABULAR_HP_GRID['dropout']` |
-| `--pos-weight` | Positive class weight for BCE loss. `'auto'` computes `neg_count / pos_count` from training data; or provide a float | `auto` |
-| `--hp-pos-weight` | pos_weight values to grid-search, e.g. `--hp-pos-weight auto 1.0 5.77` (each is `'auto'` or a float). Not searched unless given | None (not searched) |
-| `--hp-hidden-sizes` | MLP shapes to grid-search, e.g. `--hp-hidden-sizes 256,128,64 64,32,16`, or `default` for `config.DEFAULT_HIDDEN_SIZE_GRID`. `mlp` only | None (not searched) |
+| `--no-hp-search` | Skip the grid search; use `--lr` / `--dropout` / `--pos-weight` directly | False |
+| `--hp-lr`, `--hp-dropout` | Values to grid-search | `DEFAULT_TABULAR_HP_GRID` in `attacker_detector/frequency_oracles/config.py` |
+| `--hp-d-token`, `--hp-n-heads`, `--hp-n-layers`, `--hp-ffn-d-multiplier`, `--hp-attention-dropout`, `--hp-residual-dropout` | FT-Transformer values to grid-search | `DEFAULT_FT_TRANSFORMER_GRID` in the same file |
+| `--pos-weight` | Positive class weight for the BCE loss. `auto` computes `neg_count / pos_count` from the training data; or give a float | `auto` |
+| `--hp-pos-weight` | `pos_weight` values to grid-search (each `auto` or a float) | None (not searched) |
+| `--hp-hidden-sizes` | MLP shapes to grid-search, e.g. `--hp-hidden-sizes 256,128,64 64,32,16`, or `default` for `DEFAULT_HIDDEN_SIZE_GRID` | None (not searched) |
 | `--seed` | Random seed | 42 |
-| `--output-dir`, `-o` | Save model/plots/results here | None |
+| `--output-dir`, `-o` | Save model, plots and results here | None |
+| `--save-predictions` | Write `test_predictions.npz` (probability, label and setting of every test row) so thresholds can be evaluated later without retraining | False |
 | `--no-plot` | Skip sensitivity plots | False |
+
+**Training at one attacker share.** `--source-beta B` trains and validates only on runs generated at attacker
+share `B` and evaluates at a threshold selected on validation runs (`attacker_detector/reference_beta.py`). It
+needs `--val-data` (a dataset generated with `--role validation --replicate-offset ...`), `--feature-set v3`,
+`--k-folds 0` and `--output-dir`. `--threshold-reference-beta` sets the share the threshold-selection F1 stands
+for (default: `--source-beta`).
 
 ### Evaluation Protocol: Per-Protocol Models, Cross-Dataset Evaluation
 
@@ -322,7 +332,7 @@ prior differs, and so does the shape of an effective poisoning attack:
 - **OUE** perturbs a one-hot vector over the full domain. The attacker needs no search: given ε, they can
   pick an effective threshold (how many bits to set) directly.
 - **OLH** hashes the domain into a much smaller range `g = round(e^ε) + 1`, which changes the theoretical
-  estimate (`construct_omega` computes `p`/`q` from `g`, not `d`). The attacker must also search for hash
+  estimate (`p` and `q` follow from `g`, not `d`). The attacker must also search for hash
   functions that map as many target items as possible into one bucket to maximise attack potential.
 - **HST** reports a single signed bit against a public random vector (`p_binomial = 1/2`), with the
   caveats described under [Feature Set](#feature-set).
@@ -390,11 +400,19 @@ Note that `none` mode splits at the row level, so users from the same experiment
 and test. Attackers in an experiment share a target set, so the in-dataset baseline is somewhat
 optimistic. Cross-dataset runs don't have this issue.
 
-### Hyperparameter Grid Search
+### Hyperparameter grid search
 
-When `--k-folds > 0` (the default), `main.py` runs a **grid search over `--hp-lr` × `--hp-dropout`** via k-fold CV before final training — mirroring the HP search already used in `main_gnn.py`. Each combination is evaluated with `n_folds`-fold CV; the config with the highest mean validation F1 is used for the final training run. Pass `--no-hp-search` to skip this and train directly with `--lr`/`--dropout`/`--pos-weight`.
+When `--k-folds > 0` (the default), `main.py` runs a **grid search over `--hp-lr` × `--hp-dropout`** (and the
+FT-Transformer axes for `ft_transformer`) by k-fold CV before final training. Each combination is evaluated with
+`--k-folds`-fold CV; the configuration with the highest mean validation F1 is used for the final training run.
+The default FT-Transformer grid is large, so pin axes (`--d-token 64 --n-heads 8 --n-layers 3`) or pass
+`--no-hp-search` for a quick run.
 
-`--pos-weight` is **not searched by default** — pass `--hp-pos-weight` explicitly (e.g. `--hp-pos-weight auto 1.0 3.0`) to add it as a third grid axis; it multiplies the total number of configs by however many values you give. `'auto'` recomputes `neg_count / pos_count` fresh per fold (so it can vary slightly fold-to-fold), while a fixed float pins the same weight everywhere. Note: `Trainer`'s previous default silently used a fixed `pos_weight = 1.0` regardless of actual class imbalance; the default is now `'auto'`, which for a typical ~85/15 benign/attacker split resolves to roughly 5.7 instead of 1.0 — expect final-training behavior to shift accordingly unless you pass `--pos-weight 1.0` to match the old behavior.
+`--pos-weight` is **not searched by default**. Pass `--hp-pos-weight` (e.g. `--hp-pos-weight auto 1.0 3.0`) to add
+it as a grid axis. `auto` recomputes `neg_count / pos_count` per fold; a float pins the same weight everywhere.
+
+The search only sees the training datasets: with `--training-method cross` or `three-way` it runs on the train+val
+portion, and the selected configuration is then trained and evaluated on the real train → test split.
 
 ### MLP Layer Sizing
 
@@ -411,7 +429,7 @@ pyramid_hidden_sizes(input_dim=17)  # -> [64, 32, 16]
 ```
 
 Sizing heuristics do not transfer reliably between problems, so treat the default as a starting point
-and let CV decide — pass `--hp-hidden-sizes default` to search `config.DEFAULT_HIDDEN_SIZE_GRID`:
+and let CV decide — pass `--hp-hidden-sizes default` to search `DEFAULT_HIDDEN_SIZE_GRID` (`attacker_detector/frequency_oracles/config.py`):
 
 | `hidden_sizes` | Params | Rationale |
 |----------------|--------|-----------|
@@ -424,8 +442,6 @@ One caveat worth knowing when interpreting results: MLPs are
 [uniquely sensitive to uninformative features](https://arxiv.org/pdf/2207.08815) because their
 rotational invariance prevents them from ignoring a feature the way a decision tree can. If a shape
 search produces little separation between configs, suspect the feature set before adding capacity.
-
-Grid search is **not yet applied to `--training-method cross`/`three-way`'s val/test splits** beyond CV itself — the selected config is still used for the actual cross-dataset final training and evaluation, so `--train-dataset zipf emoji --test-dataset fire --k-folds 5` grid-searches over the combined zipf+emoji train+val portion, then trains/evaluates the winning config on the real train→test split.
 
 ### Generalizability Training
 
@@ -442,17 +458,18 @@ Grid search is **not yet applied to `--training-method cross`/`three-way`'s val/
 - **`cross`** — Cross-dataset generalizability. Train on one *or more* dataset types (combined), test on another. Val is carved from train.
 - **`three-way`** — Full generalizability evaluation. Train on one type (or combination), test on a second, evaluate on a third.
 
-### Output Files
+### Output files
 
 | File | Contents |
 |------|----------|
 | `model.pt` | Model checkpoint |
-| `hp_search_results.csv` | Per-config mean/std CV metrics from HP grid search (omitted with `--no-hp-search`) |
-| `cv_results.csv` | Per-fold metrics from k-fold CV (best config, if HP search ran) |
-| `training_history.csv` | Per-epoch train loss + val F1/accuracy |
-| `sensitivity_test_results.csv` | Sensitivity by ε, ratio, target size, dataset type |
-| `sensitivity_eval_results.csv` | Sensitivity for eval set (three-way only) |
+| `hp_search_results.csv` | Per-configuration mean / std CV metrics of the grid search (omitted with `--no-hp-search`) |
+| `cv_results.csv` | Per-fold metrics of k-fold CV (best configuration, if the search ran) |
+| `training_history.csv` | Per-epoch train loss and validation F1 / accuracy |
+| `sensitivity_test_results.csv` | Metrics by ε, ratio, target size, dataset type |
+| `sensitivity_eval_results.csv` | Same for the eval set (three-way only) |
 | `sensitivity_*_*.png` | Sensitivity plots |
+| `test_predictions.npz` | With `--save-predictions` |
 
 ### Baselines: FIAD and Diffstats
 
@@ -481,170 +498,50 @@ Each method writes the following files to `-o/<method>/`:
 
 `scripts/run_baselines.sh` loops this over every protocol and dataset of a data root. `scripts/plots/make_figures_v6.py --baselines measured` draws the results in place of the published curves.
 
-## GNN Training (`main_gnn.py`)
+## Studies
 
-Train and evaluate Graph Attention Network (GAT) or GraphSAGE models on the PCA graph dataset (`.pt` file generated by `generate_dataset_pca.py`). Each graph represents one experiment run (~5,000 nodes, one node per user).
+Each study has a driver in `attacker_detector/` and a launcher in `scripts/` that runs its stages in order on the
+lab server. Launchers run in the foreground and print their progress; the header of each launcher lists its stages and
+settings.
 
-### GNN Models
+| Study | Driver | Launcher |
+|---|---|---|
+| Threshold and scaling (feature scaling, fixed or pooled attacker share, threshold rule) | `threshold_scaling_study.py`, `threshold_scaling_table.py` | `scripts/run_threshold_scaling_study.sh` |
+| MSE threshold (threshold chosen on target-item MSE) | `mse_threshold_study.py`, `mse_threshold_table.py` | `scripts/run_mse_threshold_study.sh` |
+| Higher attacker shares | `high_beta_sweep_study.py` | `scripts/run_high_beta_study.sh` |
+| Higher ε | the two studies above | `scripts/run_high_eps_study.sh` |
+| OLH-User | the two studies above | `scripts/run_olh_user_study.sh` |
+| Feature analysis (from the initial features to the four of `v3`) | `feature_analysis.py` | `scripts/run_feature_analysis.sh` |
+| Training at one attacker share | `reference_beta.py`, `utility_threshold.py` | `scripts/run_beta_fixed.sh` |
+| Item gain ratio of removal defences | `igr.py`, `scripts/igr/run_igr.py` | `scripts/igr/run_igr_server.sh` (see `scripts/igr/README.md`) |
+| Baselines on every protocol and dataset | `baselines.py` | `scripts/run_baselines.sh` |
 
-| Model | Description |
-|-------|-------------|
-| `gat` | 3-layer Graph Attention Network with multi-head attention. Returns attention weights used in composite loss. |
-| `graphsage` | 3-layer GraphSAGE with mean aggregation. No attention weights; aggregation loss term is zero. |
+Figure builders are in `scripts/plots/`; figures are written under `results/figures/`.
 
-### Usage
+## Mean / variance
+
+The benchmark for SR and PM has its own documentation:
+
+- `attacker_detector/mean_variance/README.md`: the library, module by module
+- `attacker_detector/mean_variance/methods/README.md`: the removal and recovery methods
+- `scripts/mean_variance/README.md`: the command line (`scripts/mean_variance/run.py`) and the server launcher
+  (`scripts/mean_variance/run_server.sh`)
 
 ```bash
-# Quick run — GAT on 10 graphs (50k nodes), save to ./results
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model gat \
-    --max-graphs 10 \
-    --epochs 10 \
-    --patience 5 \
-    --batch-size 4 \
-    --test-ratio 0.2 \
-    --val-ratio 0.2 \
-    --output-dir ./results
-
-# Full dataset run — GraphSAGE
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model graphsage \
-    --epochs 50 \
-    --output-dir ./results_sage
-
-# With k-fold cross-validation (5 folds)
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model gat \
-    --k-folds 5 \
-    --epochs 50 \
-    --test-ratio 0.2 \
-    --val-ratio 0.2 \
-    --output-dir ./results_cv
-
-# Custom HP search grid
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model gat \
-    --k-folds 5 \
-    --hp-lambda-agg 0.05 0.1 0.2 \
-    --hp-num-heads 2 4 8 \
-    --test-ratio 0.2 \
-    --val-ratio 0.2 \
-    --output-dir ./results_hp
-
-# Direct train + test (no CV, no HP search)
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model gat \
-    --epochs 50 \
-    --batch-size 4 \
-    --test-ratio 0.2 \
-    --val-ratio 0.2 \
-    --output-dir ./results
-
-# k-fold CV for validation only (no HP search)
-python main_gnn.py \
-    --data-path dataset_pca.pt \
-    --model gat \
-    --k-folds 5 \
-    --no-hp-search \
-    --batch-size 4 \
-    --test-ratio 0.2 \
-    --val-ratio 0.2 \
-    --output-dir ./results_cv_only
+python scripts/mean_variance/run.py smoke --config configs/mean_variance/smoke.yaml
 ```
 
-When `--k-folds > 0`, a grid search runs over `lambda_agg` × `num_heads` (GAT) × `init_method` combinations by default. The best config by mean validation F1 is selected and used for final training. Use `--no-hp-search` to skip the grid search and use CLI params directly. Use `--cv-only` to skip final training and only output CV results.
+Experiment settings are read from YAML files under `configs/mean_variance/` (not tracked in git).
 
-### CLI Arguments
+## Tests
 
-| Argument | Description | Default |
-|----------|-------------|---------|
-| `--data-path`, `-d` | Path to `.pt` graph dataset | `dataset_pca.pt` |
-| `--model`, `-m` | Model type: `gat`, `graphsage` | *required* |
-| `--max-graphs` | Limit graphs loaded (for debugging/quick runs) | None (load all) |
-| `--hidden-dim` | Hidden dimension per attention head | 64 |
-| `--num-heads` | Attention heads in GAT layers 1 & 2 | 4 |
-| `--dropout` | Dropout rate | 0.2 |
-| `--epochs`, `-e` | Maximum training epochs | 5 |
-| `--lr` | Learning rate (AdamW) | 0.001 |
-| `--lambda-agg` | Attention entropy regularization weight λ_agg | 0.1 |
-| `--lambda-utility` | Utility-aware loss weight λ_utility | 0.0 |
-| `--utility-metric` | Utility metric: `js` (Jensen-Shannon divergence) or `wasserstein` (Wasserstein distance) | `js` |
-| `--pos-weight` | Positive class weight for BCE loss: `auto` (neg/pos ratio from data) or a float | `auto` |
-| `--threshold` | Classification threshold (lower → more attacker predictions, higher recall) | 0.5 |
-| `--batch-size`, `-b` | Graphs per batch | 32 |
-| `--patience` | Early stopping patience (epochs without val F1 improvement) | 10 |
-| `--init-method` | Weight initialization: `xavier_uniform`, `kaiming`, `orthogonal`, `default` | `xavier_uniform` |
-| `--k-folds` | Number of k-fold CV folds (0 = skip CV) | 0 |
-| `--hp-lambda-agg` | Lambda agg values to search | `[0.05, 0.1, 0.2]` |
-| `--hp-lambda-utility` | Lambda utility values to search | None |
-| `--hp-num-heads` | Attention heads to search (GAT only) | `[2, 4, 8]` |
-| `--hp-init-method` | Weight init methods to search | `[xavier_uniform, kaiming, orthogonal]` |
-| `--cv-only` | Run only CV / HP search, skip final training + test | False |
-| `--no-hp-search` | Skip HP grid search; use CLI params directly | False |
-| `--test-ratio` | Fraction of graphs for test set | 0.15 |
-| `--val-ratio` | Fraction of graphs for validation set | 0.15 |
-| `--seed` | Random seed | 42 |
-| `--output-dir`, `-o` | Directory to save model, metrics, and plots | None |
-
-### Loss Function
-
-The training uses a **composite loss**:
-
-```
-L = L_classification  +  λ_agg × L_aggregation  +  λ_utility × L_utility
+```bash
+for suite in frequency_oracles mean_variance reference_beta igr threshold_scaling mse_threshold feature_analysis; do
+    python -m unittest discover -s tests/$suite -t .
+done
 ```
 
-- **L_classification** — `BCEWithLogitsLoss` with positive class weighting. `--pos-weight auto` computes `neg_count / pos_count` from training data (e.g. ~5.77 for a 85/15 split). A manual float can be supplied to override (e.g. `--pos-weight 1.0` for uniform weighting).
-- **L_aggregation** — Attention entropy regularizer (GAT only). Penalises uniform attention distributions across neighbours, encouraging peaked/discriminative attention. Zero for GraphSAGE.
-- **L_utility** — Utility-aware loss. Rewards attacker predictions that bring the LDP frequency distribution closer to the ground truth distribution (`REAL_DIST`). Measures JS divergence or Wasserstein distance improvements toward the optimal benign-only baseline. Controlled by `--lambda-utility` and `--utility-metric`.
-
-### Output Files
-
-When `--output-dir` is specified:
-
-| File | Contents |
-|------|----------|
-| `gat_model.pt` / `graphsage_model.pt` | Model checkpoint (weights + optimizer state + history) |
-| `training_history.csv` | Per-epoch: total loss, cls loss, agg loss, val F1, val accuracy, LR |
-| `hp_search_results.csv` | Per-config HP search summary: config values, mean F1, accuracy, precision, recall |
-| `cv_results.csv` | Fold-level results for the best HP config |
-| `test_metrics.csv` | Overall test: Accuracy, Precision, Recall, F1_Score |
-| `per_graph_results.csv` | Per-graph metrics with ε, ratio, protocol, dataset_type |
-| `sensitivity_test_results.csv` | Sensitivity table grouped by parameter (matches `main.py` format) |
-| `sensitivity_f1_score.png` | F1 Score vs. ε, ratio, protocol, dataset_type |
-| `sensitivity_accuracy.png` | Accuracy sensitivity plot |
-| `sensitivity_precision.png` | Precision sensitivity plot |
-| `sensitivity_recall.png` | Recall sensitivity plot |
-
-### GPU Setup
-
-The trainer auto-detects CUDA via `get_device()`. To enable GPU:
-
-1. Update `environment.yml` — replace `cpuonly` with `pytorch-cuda=12.1` (or match your driver version).
-2. Reinstall PyTorch:
-   ```bash
-   pip install --force-reinstall torch torchvision torchaudio \
-       --index-url https://download.pytorch.org/whl/cu121
-   ```
-3. Install CUDA runtime into the conda env:
-   ```bash
-   conda install -c nvidia cuda-toolkit=12.1 cudnn
-   ```
-4. Verify:
-   ```bash
-   python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
-   ```
-
-GPU optimizations enabled automatically when CUDA is available:
-- Mixed precision (AMP) via `torch.amp.autocast`
-- `pin_memory=True` DataLoaders for faster CPU→GPU transfers
-- `non_blocking=True` batch transfers
-- `cudnn.benchmark=True` for fixed-size inputs
+214 tests; the full set takes about eight minutes on a laptop CPU.
 
 ## License
 

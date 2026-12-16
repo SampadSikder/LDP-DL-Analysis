@@ -3,13 +3,11 @@ import json
 import os
 import re
 import shutil
-import sys
 import zipfile
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from attacker_detector.data.dataset import (  # noqa: E402
+from ...dataset import (
     _CONF_EXPERIMENT_ID,
 )
 
@@ -29,7 +27,7 @@ def validate_inputs(dirs: list) -> list:
         for fname in ['features.npy', 'labels.npy', 'config.npy', 'norm_stats.json']:
             if not os.path.exists(os.path.join(d, fname)):
                 raise FileNotFoundError(
-                    f"{d} is missing {fname} -- run finalize_dataset.py on it first"
+                    f"{d} is missing {fname} -- run generation.tools.finalize_dataset on it first"
                 )
         stats = load_norm_stats(d)
         if feature_names_ref is None:
@@ -195,7 +193,7 @@ def merge_metadata(dirs: list, experiment_offsets: list, out_path: str, workers:
         print("  Their source data is damaged (interrupted generation run, or the file was still "
               "being written while this read it). Because entries are streamed, a failure part-way "
               "through leaves a TRUNCATED entry of that name in the output -- treat the names above "
-              "as unusable. Run scripts/repair_metadata_zip.py on the source to salvage what is "
+              "as unusable. Run generation.tools.repair_metadata_zip on the source to salvage what is "
               "recoverable, then re-run with --metadata-only.")
 
 

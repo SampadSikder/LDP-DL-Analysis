@@ -46,6 +46,8 @@ import time
 
 import numpy as np
 
+from .frequency_oracles.protocols.theory import estimator
+
 DETECTOR_ORDER = ['no_defense', 'ours_in_dist', 'ours_cross', 'fiad', 'diffstats', 'oracle']
 ROW_KEYS = ['root', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size',
             'splits', 'replicate', 'n', 'seed']
@@ -68,22 +70,6 @@ def cell_name(dataset_type, protocol):
 # ------------------------------------------------------------------------------------------
 # frequency estimation
 # ------------------------------------------------------------------------------------------
-
-def estimator(protocol, epsilon):
-    """(A, B) with f_v(S) = A * C_v(S) / |S| - B, where C_v(S) = sum over users in S of the
-    support matrix column v. Same estimators as the generators (attacks.py) use."""
-    e = math.exp(epsilon)
-    if protocol == 'OUE':
-        p, q = 0.5, 1.0 / (e + 1.0)
-        return 1.0 / (p - q), q / (p - q)
-    if protocol.startswith('OLH'):
-        g = int(round(e)) + 1
-        p = e / (e + g - 1)
-        return g / (p * g - 1), 1.0 / (p * g - 1)
-    if protocol.startswith('HST'):
-        return 1.0, 0.0          # support = y * s, already unbiased per user
-    raise ValueError(f'no estimator for protocol {protocol!r}')
-
 
 class Support:
     """A run's support matrix as one bit per (user, item), support > 0, plus the two values the
@@ -211,9 +197,9 @@ def simulate(run, processors=4):
     """Re-simulate one LDP run. Returns (X, targets, support, labels, estimate, one_list).
     The generator returns neither the true items nor the target set; both are its first seeded
     draws, so they are drawn again here with the same seed before the generator runs."""
-    from generate_dataset import _resolve_protocol
-    from .data.generators import generate_perturbed_data
-    from .data.generators.simulate import get_distribution_generator
+    from .frequency_oracles.protocols.names import _resolve_protocol
+    from .frequency_oracles.generation.simulate import generate_perturbed_data
+    from .frequency_oracles.generation.simulate import get_distribution_generator
 
     seed, n, d = int(run['seed']), int(run['n']), int(run['domain'])
     np.random.seed(seed)
@@ -240,9 +226,9 @@ def genuine_frequency(X, labels, d):
 
 def v3_features(v2, run, labels):
     """(n, 4) v3 features of one run before the final global z-score, through
-    attacker_detector.data.dataset.apply_feature_set_v3 itself (the run is its only LDP run)."""
-    from .data.dataset import NpyDataset, apply_feature_set_v3, _CONF_HOLDOUT
-    from .data.generators import FEATURE_NAMES_V2
+    attacker_detector.frequency_oracles.dataset.apply_feature_set_v3 itself (the run is its only LDP run)."""
+    from .frequency_oracles.dataset import NpyDataset, apply_feature_set_v3, _CONF_HOLDOUT
+    from .frequency_oracles.generation.features import FEATURE_NAMES_V2
     n = len(labels)
     config = np.empty((n, _CONF_HOLDOUT + 1), dtype=object)
     config[:, 0] = str(run['target_set_size'])
@@ -270,8 +256,8 @@ def train_v3_norm(data_dir, path):
     if os.path.exists(path):
         with open(path) as f:
             return json.load(f)
-    from .data import load_npy_dataset
-    from .data.dataset import apply_feature_set_v3
+    from .frequency_oracles.dataset import load_npy_dataset
+    from .frequency_oracles.dataset import apply_feature_set_v3
     t0 = time.time()
     ds = load_npy_dataset(data_dir)
     apply_feature_set_v3(ds)

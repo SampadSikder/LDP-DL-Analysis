@@ -177,8 +177,8 @@ def apply_feature_set_v3(ds: NpyDataset, normalize: bool = True) -> None:
     would; call this before filtering rows.
     """
     from scipy.stats import binom
-    from config import DATASET_CONFIGS
-    from .generators.features import _protocol_params, _protocol_pq
+    from .config import DATASET_CONFIGS
+    from .protocols import theory
 
     names = list(ds.feature_names)
     need = ('num_ones_scaled',) + _V3_PER_RUN
@@ -214,8 +214,8 @@ def apply_feature_set_v3(ds: NpyDataset, normalize: bool = True) -> None:
             med = np.median(x)
             iqr = np.subtract(*np.percentile(x, [75, 25]))
             out[rows, c] = (x - med) / (iqr if iqr > 1e-9 else 1.0)
-        _, _, expected_ones = _protocol_params(protocol, epsilon, domain)
-        p_binomial = _protocol_pq(protocol, epsilon, domain)[3]
+        expected_ones = theory.expected_ones(protocol, epsilon, domain)
+        p_binomial = theory.p_binomial(protocol, epsilon, domain)
         k = np.rint(raw('num_ones_scaled', rows) * expected_ones).astype(np.int64)
         values, k_index, k_counts = np.unique(k, return_inverse=True, return_counts=True)
         out[rows, 3] = (k_counts / len(rows) - binom.pmf(values, domain, p_binomial))[k_index]

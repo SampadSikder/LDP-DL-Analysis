@@ -1,4 +1,4 @@
-"""OLH-User fake reports (attacker_detector/data/generators/attacks.py): the simulated hash search against the
+"""OLH-User fake reports (attacker_detector/frequency_oracles/protocols/olh.py): the simulated hash search against the
 literal one, and the attack switch (MGA-A aims every fake user at d/g, APA at the genuine count histogram).
 
     python -m unittest tests.threshold_scaling.test_olh_user
@@ -8,8 +8,8 @@ import unittest
 
 import numpy as np
 
-from attacker_detector.data.generators import attacks as A
-from attacker_detector.data.generators.protocols import construct_omega
+from attacker_detector.frequency_oracles.protocols import olh as A
+from attacker_detector.frequency_oracles.protocols.theory import construct_omega, olh_params
 
 
 class SimulatedHashSearch(unittest.TestCase):
@@ -52,9 +52,7 @@ class SimulatedHashSearch(unittest.TestCase):
 
 class AttackSwitch(unittest.TestCase):
     def _fake_counts(self, h_ao, d=256, eps=1.0, n=1200, ratio=0.25):
-        import math
-        g = int(round(math.exp(eps))) + 1
-        p = math.exp(eps) / (math.exp(eps) + g - 1)
+        g, p, _, _ = olh_params(eps)
         np.random.seed(11)
         X = np.random.randint(0, d, size=n)
         seeds = np.arange(n)
@@ -76,7 +74,7 @@ class AttackSwitch(unittest.TestCase):
             g, n, m = 404, 600, 150
             X, seeds = np.random.randint(0, d, size=n), np.arange(n)
             Y = A.perturb_OLH(X, seeds, g, 6.0)
-            p = np.exp(6.0) / (np.exp(6.0) + g - 1)
+            p = olh_params(6.0).p
             support, ones, _, _ = A.build_support_list_1_OLH(d, Y, n, seeds, m / n, g, set(range(10)), p, 4, 0, 6.0,
                                                              processor=1)
             fake = support[-m:]

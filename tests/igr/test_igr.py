@@ -24,14 +24,14 @@ SCRIPT = os.path.join(ROOT, 'scripts', 'igr', 'run_igr.py')
 
 
 def _run(protocol, n=1500, eps=1.0, beta=0.1, seed=11, dataset='fire', h_ao=0):
-    from config import DATASET_CONFIGS
+    from attacker_detector.frequency_oracles.config import DATASET_CONFIGS
     return dict(root='fake_v3f', dataset_type=dataset, protocol=protocol, epsilon=eps, attacker_ratio=beta,
                 target_set_size=10, splits=4, replicate=1, n=n, domain=DATASET_CONFIGS[dataset]['domain'],
                 h_ao=h_ao, seed=seed)
 
 
 def _simulate_with_features(run):
-    from attacker_detector.data.generators import extract_user_level_features_diffstats_style
+    from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
     X, targets, support, labels, est, one = igr.simulate(run, 1)
     v2 = extract_user_level_features_diffstats_style(support, one, run['epsilon'], run['protocol'], run['domain'],
                                                      run['n'], feature_set='v2', block_candidates=16)
@@ -40,7 +40,7 @@ def _simulate_with_features(run):
 
 def write_data_dir(path, runs_v2):
     """A v2 dataset directory laid out like generate_dataset.py writes it."""
-    from attacker_detector.data.generators import FEATURE_NAMES_V2
+    from attacker_detector.frequency_oracles.generation.features import FEATURE_NAMES_V2
     os.makedirs(path, exist_ok=True)
     feats, labels, conf = [], [], []
     for exp_id, (run, v2, lab) in enumerate(runs_v2):
@@ -129,8 +129,8 @@ class TestFeaturePath(unittest.TestCase):
     """Our model must see the same input main.py builds (load_npy_dataset + apply_feature_set_v3)."""
 
     def test_matches_main_py(self):
-        from attacker_detector.data import load_npy_dataset
-        from attacker_detector.data.dataset import apply_feature_set_v3
+        from attacker_detector.frequency_oracles.dataset import load_npy_dataset
+        from attacker_detector.frequency_oracles.dataset import apply_feature_set_v3
         a, b = _run('OUE', n=1500, seed=5), _run('OUE', n=1500, eps=0.5, seed=6)
         sa, sb = _simulate_with_features(a), _simulate_with_features(b)
         with tempfile.TemporaryDirectory() as t:

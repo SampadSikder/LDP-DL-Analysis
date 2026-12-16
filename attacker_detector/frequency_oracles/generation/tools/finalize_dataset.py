@@ -3,12 +3,10 @@ import argparse
 import io
 import json
 import os
-import sys
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from attacker_detector.data.generators import FEATURE_NAMES  # noqa: E402
+from ..features import FEATURE_NAMES
 
 
 def finalize(data_dir: str):

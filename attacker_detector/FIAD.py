@@ -27,12 +27,13 @@ r = 10). Shuffling makes each chunk a random sample, which is what the
 per-chunk support stands in for.
 """
 
-import math
 from multiprocessing import Pool
 
 import numpy as np
 import pandas as pd
 from scipy.special import betainc
+
+from .frequency_oracles.protocols import theory
 
 OLH_PROTOCOLS = ('OLH', 'OLH_User', 'OLH_Server')
 HST_PROTOCOLS = ('HST_User', 'HST_Server')
@@ -106,17 +107,15 @@ def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jo
     n = support.shape[0]
 
     if protocol == 'OUE':
-        p = 1 / 2
-        q = 1 / (math.exp(epsilon) + 1)
+        p, q = theory.oue_params(epsilon)
         max_len = 12
         tau_z = lambda z: _tau_oue(z, n, p, q, eta)
     elif protocol in OLH_PROTOCOLS:
-        g = int(round(math.exp(epsilon))) + 1
-        q = 1 / g
+        q = theory.olh_params(epsilon).q_support
         max_len = 12
         tau_z = lambda z: _tau_betainc(z, n, q, eta)
     elif protocol in HST_PROTOCOLS:
-        q = 1 / 2
+        q = theory.hst_params(epsilon).p_support
         max_len = 10   # upstream: process_chunk_HST
         tau_z = lambda z: _tau_betainc(z, n, q, eta)
     else:

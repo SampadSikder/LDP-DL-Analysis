@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import DATASET_CONFIG_COLUMNS  # noqa: E402
+from attacker_detector.frequency_oracles.config import DATASET_CONFIG_COLUMNS  # noqa: E402
 
 COLS_V1 = list(DATASET_CONFIG_COLUMNS)                       # 6 cols (legacy datasets)
 COLS_V2 = COLS_V1 + ['n_users', 'experiment_id', 'row_in_experiment']  # 9 cols (v2 datasets)

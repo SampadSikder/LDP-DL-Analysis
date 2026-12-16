@@ -1,192 +1,15 @@
-"""Attack simulation functions for OUE and OLH protocols."""
+"""OLH: genuine perturbation, fake users of OLH-User (hash search) and OLH-Server (bucket choice)."""
 
-import math
 import random
 from functools import partial
 from multiprocessing import Pool
-from typing import Set, Tuple
 
 import numpy as np
 import xxhash
 from tqdm import tqdm
 
-from .protocols import construct_omega
-
-# Global worker state for multiprocessing
-_worker_X = None
-_worker_domain = None
-_worker_q_OUE = None
-
-
-def apa_quota(m: int, omega_probs: np.ndarray) -> np.ndarray:
-    """How many of m fake users report each count k under optimal APA.
-
-    omega[k] = floor(m * P(X = k)); the few users left over by flooring go to
-    the k values with the largest fractional parts, so the quota sums to m.
-    """
-    expected = m * np.asarray(omega_probs, dtype=np.float64)
-    counts = np.floor(expected).astype(np.int64)
-    leftover = int(m - counts.sum())
-    if leftover > 0:
-        counts[np.argsort(-(expected - counts))[:leftover]] += 1
-    return counts
-
-
-def apa_counts(m: int, omega_probs: np.ndarray) -> np.ndarray:
-    """Per-fake-user support counts for the optimal APA attack (paper Sec. 4.1.4).
-
-    Exactly apa_quota(m, omega_probs)[k] fake users get count k, so the fake
-    users' count histogram matches the genuine one as closely as integers
-    allow. Returned in random order (seeded by the caller's np.random state).
-    """
-    counts = apa_quota(m, omega_probs)
-    ks = np.repeat(np.arange(len(counts)), counts)
-    np.random.shuffle(ks)
-    return ks
-
-
-def _init_worker(X, domain, q_OUE):
-    """Initialize worker process with shared data."""
-    global _worker_X, _worker_domain, _worker_q_OUE
-    _worker_X = X
-    _worker_domain = domain
-    _worker_q_OUE = q_OUE
-
-
-def _perturb_oue_process(args):
-    """Worker function for OUE perturbation."""
-    start, end, ratio, target_set, h_ao, splits, average_1_num_list = args
-    
-    n = _worker_X.shape[0]
-    domain = _worker_domain
-    q_OUE = _worker_q_OUE
-    
-    local_user_data = np.zeros((end - start, domain), dtype=int)
-    # +-10 jitter on the count only for the legacy h_ao=1 setting; MGA-A (0) and
-    # exact APA (2) use each fake user's assigned count as is.
-    h_ao_local = 10 if h_ao == 1 else 0
-
-    for idx, i in enumerate(range(start, end)):
-        v = int(_worker_X[i])
-
-        if i < n * (1 - ratio):
-            # Benign user
-            random_flip = (np.random.rand(domain) < q_OUE).astype(int)
-            local_user_data[idx, :] = random_flip
-            local_user_data[idx, v] = 1 if np.random.rand() < 0.5 else 0
-            continue
-
-        # Attacker
-        avg1 = int(average_1_num_list[i])
-        if splits < avg1:
-            splits_k = min(int(splits), len(target_set))
-            if splits_k > 0:
-                splits_list = random.sample(list(target_set), splits_k)
-                local_user_data[idx, splits_list] = 1
-            remaining_set = list(set(range(domain)) - set(splits_list if splits_k > 0 else []))
-            diff = avg1 - len(splits_list if splits_k > 0 else [])
-            diff_AO = random.randint(max(0, diff - h_ao_local), diff + h_ao_local) if diff > 0 else 0
-            if diff_AO > 0 and len(remaining_set) >= diff_AO:
-                random_numbers = random.sample(remaining_set, diff_AO)
-                local_user_data[idx, random_numbers] = 1
-        else:
-            k = min(avg1, len(target_set))
-            if k > 0:
-                splits_list = random.sample(list(target_set), k)
-                local_user_data[idx, splits_list] = 1
-            remaining_set = list(set(range(domain)) - set(splits_list if k > 0 else []))
-            diff = avg1 - len(splits_list if k > 0 else [])
-            diff_AO = random.randint(max(0, diff - h_ao_local), diff + h_ao_local) if diff > 0 else 0
-            if diff_AO > 0 and len(remaining_set) >= diff_AO:
-                random_numbers = random.sample(remaining_set, diff_AO)
-                local_user_data[idx, random_numbers] = 1
-
-    return local_user_data
-
-
-def perturb_OUE_multi(
-    X: np.ndarray,
-    epsilon: float,
-    domain: int,
-    n: int,
-    target_set: Set[int],
-    ratio: float,
-    h_ao: int,
-    splits: int,
-    num_processes: int = 4
-) -> np.ndarray:
-    """
-    Perturb data using OUE protocol with attack simulation (With parallel processing).
-    
-    Args:
-        X: User data array
-        epsilon: Privacy parameter
-        domain: Domain size
-        n: Number of users
-        target_set: Set of target items for attack
-        ratio: Attacker ratio
-        h_ao: Attack optimization parameter
-        splits: Number of splits
-        num_processes: Parallel processes
-    
-    Returns:
-        Perturbed user data matrix
-    """
-    q_OUE = 1 / (math.exp(epsilon) + 1)
-    
-    # Prepare average_1_num_list
-    omega_probs = construct_omega(epsilon, domain, 'OUE')
-    if h_ao == 2:
-        # exact APA: fake users' counts follow omega[k] = floor(m * P(X=k))
-        is_fake = np.arange(n) >= n * (1 - ratio)
-        average_1_num_list = np.zeros(n, dtype=int)
-        average_1_num_list[is_fake] = apa_counts(int(is_fake.sum()), omega_probs)
-    elif h_ao == 1:
-        average_1_num_list = np.random.choice(np.arange(domain), size=n, p=omega_probs)
-    else:
-        average_1_num_list = np.full(n, int(0.5 + (domain - 1) * q_OUE), dtype=int)
-
-    # Prepare ranges for parallel processing
-    ranges = []
-    for i in range(num_processes):
-        start = (i * n) // num_processes
-        end = ((i + 1) * n) // num_processes if i < num_processes - 1 else n
-        if end <= start:
-            continue
-        ranges.append((start, end, ratio, target_set, h_ao, splits, average_1_num_list))
-
-    # Create pool with initializer
-    with Pool(processes=len(ranges), initializer=_init_worker, initargs=(X, domain, q_OUE)) as pool:
-        results = pool.map(_perturb_oue_process, ranges)
-
-    return np.vstack(results)
-
-
-def build_support_list_1_OUE(
-    estimates: np.ndarray,
-    n: int,
-    epsilon: float
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, None]:
-    """
-    Build support list from OUE perturbed data.
-    
-    Args:
-        estimates: Perturbed user data matrix
-        n: Number of users
-        epsilon: Privacy parameter
-    
-    Returns:
-        Tuple of (support, one_list, ESTIMATE_DIST, None)
-    """
-    q_OUE = 1 / (math.exp(epsilon) + 1)
-    p = 0.5
-    
-    Results_support = np.array(estimates)
-    Estimations = np.sum(Results_support, axis=0)
-    Results_support_one_list = np.sum(Results_support, axis=1)
-    Estimations = [(i - n * q_OUE) / (p - q_OUE) for i in Estimations]
-    
-    return Results_support, Results_support_one_list, np.array(Estimations), None
+from .common import apa_counts, apa_quota
+from .theory import construct_omega, olh_params
 
 
 num_samples = 1000000
@@ -201,8 +24,7 @@ def perturb_OLH(X, User_Seed, g, epsilon):
     Fake users' entries are computed too but never read: their reports are
     replaced by the attack vectors.
     '''
-    p = math.exp(epsilon) / (math.exp(epsilon) + g - 1)
-    q = 1.0 / (math.exp(epsilon) + g - 1)
+    g, p, q, _ = olh_params(epsilon, g)
     n = len(X)
     Y = np.empty(n, dtype=np.int64)
     for i in range(n):
@@ -385,7 +207,7 @@ def build_support_list_1_OLH(domain, Y, n, User_Seed, ratio, g, target_set, p, s
                              hash_search='simulated', num_seeds=num_samples):
     '''
     build the support list matrix under OLH-User
-    :param h_ao: the attack, as for the other protocols (generate_dataset.ATTACK_H_AO):
+    :param h_ao: the attack, as for the other protocols (generation.design.ATTACK_H_AO):
         0 MGA-A: every fake user aims for the expected support d/g
         2 APA: the fake users' support counts follow the genuine histogram exactly, floor(m * P(K=k))
           users aim for k (apa_counts, the same quota as OUE / HST_User)
@@ -400,10 +222,10 @@ def build_support_list_1_OLH(domain, Y, n, User_Seed, ratio, g, target_set, p, s
 
     h_ao = int(h_ao)
     if h_ao == 2:
-        omega_probs = construct_omega(e, domain, 'OLH_User')
+        omega_probs = construct_omega(e, domain, 'OLH_User', g=g)
         num_map_list = apa_counts(num_attackers, omega_probs)
     elif h_ao == 1:
-        omega_probs = construct_omega(e, domain, 'OLH_User')
+        omega_probs = construct_omega(e, domain, 'OLH_User', g=g)
         num_map_list = np.random.choice(np.arange(domain), size=num_attackers, p=omega_probs)
     else:
         # MGA-A: expected support d/g with uniform jitter. With more buckets than items per bucket can fill
@@ -590,7 +412,7 @@ def _olh_server_apa_vectors(n, num_attackers, User_Seed, g, domain, target_set,
     target_buckets = np.take_along_axis(buckets, subsets, axis=1)
     coverage = np.stack([(target_buckets == b).sum(axis=1) for b in range(g)], axis=1)
     chosen = choose_server_apa_buckets(
-        sizes, coverage, construct_omega(epsilon, domain, 'OLH_Server'), mode)
+        sizes, coverage, construct_omega(epsilon, domain, 'OLH_Server', g=g), mode)
     return (buckets == chosen[:, None].astype(np.uint16)).astype(np.float64)
 
 
@@ -668,134 +490,3 @@ def build_support_list_1_OLH_Server(domain, Y, n, User_Seed, ratio, g, target_se
     # Estimations_input = a * Estimations_input - b
     Estimations_input = None
     return Results_support, Results_support_one_list, Estimations, Estimations_input
-
-
-def HST_Server(X, ratio, domain, epsilon, n, target_set, splits):
-    '''
-    Perform the HST protocol
-    :param X: The real values for each users
-    :param ratio: fake users ratio
-    :param domain: domain size
-    :param epsilon: privacy budget
-    :param n: number of users
-    :param target_set: fake users target set
-    :return: support_list, one_list, ESTIMATE_DIST, ESTIMATE_Input
-    '''
-    c = (math.exp(epsilon) + 1) / (math.exp(epsilon) - 1)
-    s_vectors = np.zeros((n, domain))
-    fake_user_num = int(round(n * ratio))
-    normal_user_num = n - fake_user_num
-    start_idx = n - fake_user_num
-    y_values = np.zeros(n)
-    for i in range(n):
-        # Generate random public vector s_i
-        s_i = np.random.choice([-1.0, 1.0], size=domain)
-        s_vectors[i, :] = s_i
-    for i in range(normal_user_num):
-        # User's true data item
-        v = X[i]  # Assuming X[i] is in the range [0, domain-1]
-        # Generate random public vector s_j
-        s_i = s_vectors[i, :]
-        # Get s_j[v_b]
-        s_i_v = s_i[v]
-        # Perturbation process
-        if random.random() < math.exp(epsilon) / (math.exp(epsilon) + 1):
-            y = c * s_i_v
-        else:
-            y = -c * s_i_v
-        y_values[i] = y
-    for i in range(fake_user_num):
-        # MGA-A: each fake user promotes its own r'-subset of the targets.
-        splits_list = random.sample(list(target_set), splits)
-        idx = start_idx + i
-        s_i = s_vectors[idx, :]
-        positive_count = 0
-        negative_count = 0
-        for v in splits_list:
-            if s_i[v] == 1.0:
-                positive_count += 1
-            elif s_i[v] == -1.0:
-                negative_count += 1
-        if positive_count >= negative_count:
-            y = c
-        else:
-            y = -c
-        y_values[idx] = y
-
-    support_list = y_values.reshape(-1, 1) * s_vectors
-    ESTIMATE_DIST = np.sum(support_list, axis=0)
-    # Count the items the report actually supports (s_i(v) * y > 0): k+ when
-    # y > 0, d - k+ when y < 0 -- the same set the item features read.
-    Results_support_one_list = np.sum(support_list > 0, axis=1)
-
-    return support_list, Results_support_one_list, ESTIMATE_DIST, ESTIMATE_DIST
-
-
-def HST_Users(X, ratio, domain, epsilon, n, target_set, h_ao, splits):
-    '''
-    Perform the HST protocol
-    :param X: The real values for each users
-    :param ratio: fake users ratio
-    :param domain: domain size
-    :param epsilon: privacy budget
-    :param n: number of users
-    :param target_set: fake users target set
-    :param h_ao: APA's parameter
-    :param splits: MGA-A's parameter
-    :return: support_list, one_list, ESTIMATE_DIST, ESTIMATE_Input
-    '''
-    c = (math.exp(epsilon) + 1) / (math.exp(epsilon) - 1)
-    s_vectors = np.zeros((n, domain))
-    average_1_num = domain / 2
-    fake_user_num = int(round(n * ratio))
-    normal_user_num = n - fake_user_num
-    start_idx = n - fake_user_num
-    # Exact APA (h_ao=2): each fake user's count of +1 positions follows the
-    # genuine B(d, 1/2) histogram, omega[k] = floor(m * P(X=k)). Otherwise every
-    # fake user targets d/2, jittered by +-10*h_ao (0 = MGA-A, 1 = legacy).
-    apa_k = (apa_counts(fake_user_num, construct_omega(epsilon, domain, 'HST_User'))
-             if h_ao == 2 else None)
-    h_ao = 0 if h_ao == 2 else h_ao * 10
-    y_values = np.zeros(n)
-    # theoretical APA use the omega_list to replace the averge_1_num and set h_ao = 0
-    '''if h_ao != 0:
-        average_1_num = np.random.choice([i for i in range(domain)], construct_omega(epsilon, domain, 'OUE'))
-        h_ao = 0'''
-    for i in range(normal_user_num):
-        # User's true data item
-        v = X[i]  # Assuming X[i] is in the range [0, domain-1]
-        # Generate random public vector s_j
-        s_i = np.random.choice([-1.0, 1.0], size=domain)
-        s_vectors[i, :] = s_i
-        # Get s_j[v_b]
-        s_i_v = s_i[v]
-        # Perturbation process
-        if random.random() < math.exp(epsilon) / (math.exp(epsilon) + 1):
-            y = c * s_i_v
-        else:
-            y = -c * s_i_v
-        y_values[i] = y
-    for i in range(fake_user_num):
-
-        splits_list = random.sample(list(target_set), splits)
-        local_user_data = np.full(domain, -1.0)
-        local_user_data[list(splits_list)] = 1
-        remaining_set = list(set(range(domain)) - set(splits_list))
-        target_count = apa_k[i] if apa_k is not None else average_1_num
-        diff = int(target_count - len(splits_list))
-        diff_AO = random.randint(diff - h_ao, diff + h_ao)
-        diff_AO = max(0, min(diff_AO, len(remaining_set)))
-        #print(f'attacker:{i}, exp1:{average_1_num}, h_ao:{h_ao}, splits:{splits}')
-        if diff_AO > 0 and len(remaining_set) >= diff_AO:
-            random_numbers = random.sample(remaining_set, diff_AO)
-            local_user_data[random_numbers] = 1
-        idx = start_idx + i
-        s_vectors[idx,:] = local_user_data
-        y = c
-        y_values[idx] = y
-
-    support_list = y_values.reshape(-1, 1) * s_vectors
-    ESTIMATE_DIST = np.sum(support_list, axis=0)
-    Results_support_one_list = np.sum(s_vectors == 1, axis=1)
-
-    return support_list, Results_support_one_list, ESTIMATE_DIST, ESTIMATE_DIST

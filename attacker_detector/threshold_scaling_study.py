@@ -210,8 +210,8 @@ class StudyRun(ut.UtilityRun):
 def simulate_run(run, design, processors=4, baselines=()):
     """One complete LDP run -> StudyRun. The scaled features go through igr.v3_features (main.py's path);
     the unscaled ones are the same extractor columns before that transform."""
-    from .data.generators import extract_user_level_features_diffstats_style
-    from .data.generators.features import feature_names_for
+    from .frequency_oracles.generation.features import extract_user_level_features_diffstats_style
+    from .frequency_oracles.generation.features import feature_names_for
     X, targets, support, labels, estimate, one_list = igr.simulate(run, processors)
     n, d = len(labels), int(run['domain'])
     sup = igr.Support.from_dense(support)
@@ -440,8 +440,8 @@ def cmd_extend(args):
 # ------------------------------------------------------------------------------------------
 
 def plan(cfg):
-    from config import DATASET_CONFIGS
-    from generate_dataset import ATTACK_H_AO, _oat_seed
+    from .frequency_oracles.config import DATASET_CONFIGS
+    from .frequency_oracles.generation.design import ATTACK_H_AO, _oat_seed
     runs = []
     for name, rc in cfg['roots'].items():
         for P in rc['protocols']:

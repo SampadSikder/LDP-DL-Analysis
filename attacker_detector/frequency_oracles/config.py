@@ -1,25 +1,7 @@
 """Configuration constants for attacker detection."""
 
-# High importance features from feature importance analysis
-HIGH_IMPORTANCE_FEATURES = [
-    'mean_item_freq_ratio',
-    'num_ones',
-    'overlap_anomalous_items_count',
-    'wasserstein_distance_k',
-    'js_divergence_k',
-    'max_item_freq_ratio',
-    'std_item_freq_ratio'
-]
 
-# Training features - Statistical features only
-TRAINING_FEATURES = HIGH_IMPORTANCE_FEATURES + [
-    'k_theoretical_frequency',
-    'k_observed_frequency',
-    'log_likelihood'
-]
 
-# Context features for sensitivity analysis
-CONTEXT_FEATURES = ['target_set_size', 'attacker_ratio', 'epsilon']
 
 # Parameter display names for plots
 PARAM_DISPLAY_MAP = {
@@ -54,38 +36,7 @@ DATASET_CONFIGS_FULL = {
     'fire':  {'domain': 296,  'n': 723090},
 }
 
-DATASET_FEATURE_NAMES_V1 = [
-    'num_ones', 'k_discrepancy', 'k_observed_frequency',
-    'k_theoretical_frequency', 'freq_ratio', 'is_anomalous_k',
-    'overlap_anomalous_items_count', 'overlap_anomalous_items_ratio',
-    'mean_item_freq_ratio', 'max_item_freq_ratio',
-    'support_entropy', 'max_support_value',
-    'theoretical_probability_k', 'log_likelihood',
-    'deviation',
-    'wasserstein_distance_k', 'js_divergence_k',
-]
 
-# V2 analytical-null features (used by generate_dataset.py v2)
-DATASET_FEATURE_NAMES = [
-    'num_ones',
-    'chisq',
-    'neg_log_p',
-    'deviation',
-    'deviation_percentile',
-    'deviation_zscore',
-    'mean_z_initial',
-    'max_abs_z_initial',
-    'positional_chisq_initial',
-    'overlap_count_initial',
-    'overlap_ratio_initial',
-    'mean_z_robust',
-    'max_abs_z_robust',
-    'positional_chisq_robust',
-    'overlap_count_robust',
-    'overlap_ratio_robust',
-    'entropy',
-    'max_support',
-]
 
 DATASET_CONFIG_COLUMNS = [
     'target_set_size', 'attacker_ratio', 'protocol',

@@ -12,8 +12,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-from config import PARAM_DISPLAY_MAP
-from attacker_detector.data.dataset import (
+from attacker_detector.frequency_oracles.config import PARAM_DISPLAY_MAP
+from attacker_detector.frequency_oracles.dataset import (
     _CONF_TARGET_SET_SIZE,
     _CONF_ATTACKER_RATIO,
     _CONF_PROTOCOL,
@@ -121,7 +121,7 @@ def _iter_slices(config_array: np.ndarray, oat_defaults: Optional[dict] = None):
     """Yield (param, display label, value, row mask, slice name) for every
     per-parameter row of a sensitivity table. config_array rows are users
     (run_sensitivity_analysis) or whole LDP runs (sensitivity_table_from_counts)."""
-    # Named column indices (attacker_detector/data/dataset.py's _CONF_* constants)
+    # Named column indices (attacker_detector/frequency_oracles/dataset.py's _CONF_* constants)
     # so this stays correct if config.npy's column layout changes.
     _COL_MAP = {
         'target_set_size': (_CONF_TARGET_SET_SIZE, PARAM_DISPLAY_MAP.get('target_set_size', 'Target Set Size')),

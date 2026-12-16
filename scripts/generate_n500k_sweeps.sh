@@ -13,7 +13,7 @@ ATTACK=${1:?usage: run_extra_eps.sh mga-a|apa}
 PY=/home/boby/miniconda3/envs/attacker-detector/bin/python
 case $ATTACK in
   mga-a) PROTOCOLS=(OUE OLH_Server HST_User HST_Server) ;;
-  apa)   PROTOCOLS=(OUE HST_User) ;;          # OLH_Server waits for the S-APA probe
+  apa)   PROTOCOLS=(OUE OLH_Server HST_User) ;;
   *) echo "attack must be mga-a or apa"; exit 1 ;;
 esac
 DATASETS=(zipf emoji fire)
@@ -29,8 +29,8 @@ W=$(( $(nproc) / 2 )); (( W > 24 )) && W=24; (( W < 1 )) && W=1
 W_OLH=$(( W > 16 ? 16 : W ))
 say () { echo "[$(date '+%F %T')] $*"; }
 
-grep -q "each fake user promotes its own" attacker_detector/data/generators/attacks.py \
-  || { echo "sync attacks.py first (HST_Server per-user subset fix missing)"; exit 1; }
+grep -q "each fake user promotes its own" attacker_detector/frequency_oracles/protocols/hst.py \
+  || { echo "sync protocols/hst.py first (HST_Server per-user subset fix missing)"; exit 1; }
 
 FT=(-m ft_transformer --train-samples 500000 --test-samples 60000 --val-size 0.10 --balanced-batches
     --k-folds 0 --epochs 50 --patience 10 --batch-size 256 --lr 0.0005 --d-token 64 --n-heads 8

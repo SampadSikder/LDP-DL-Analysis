@@ -22,6 +22,7 @@ cd "$(dirname "$0")/.."
 python generate_dataset.py \
   -o "$OUT" \
   --protocols OUE \
+  --attack apa \
   --epsilons 1.0 1.5 2.0 \
   --datasets zipf fire emoji \
   --ratios 0.1 0.2 0.3 0.4 \

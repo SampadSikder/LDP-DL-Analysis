@@ -26,22 +26,24 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import DATASET_CONFIGS  # noqa: E402
-from attacker_detector.data.generators import (  # noqa: E402
-    generate_perturbed_data, extract_user_level_features_diffstats_style,
-    FEATURE_NAMES_V2)
+from attacker_detector.frequency_oracles.config import DATASET_CONFIGS  # noqa: E402
+from attacker_detector.frequency_oracles.generation.design import ATTACK_H_AO  # noqa: E402
+from attacker_detector.frequency_oracles.generation.simulate import generate_perturbed_data  # noqa: E402
+from attacker_detector.frequency_oracles.protocols.names import _resolve_protocol  # noqa: E402
+from attacker_detector.frequency_oracles.generation.features import (  # noqa: E402
+    extract_user_level_features_diffstats_style, FEATURE_NAMES_V2)
 
 
 def one_run(task):
     protocol, dataset, beta, seed, n, ms = task
     try:
-        base = "OLH" if protocol.startswith("OLH") else protocol
+        base, setting = _resolve_protocol(protocol)
         domain = DATASET_CONFIGS[dataset]["domain"]
         sup, y, _, _, ones = generate_perturbed_data(
             epsilon=1.0, domain=domain, n=n, protocol=base, ratio=beta,
-            target_set_size=10, splits=4, dataset_type=dataset, h_ao=1,
+            target_set_size=10, splits=4, dataset_type=dataset, h_ao=ATTACK_H_AO["apa"],
             seed=10_000 * seed + int(beta * 1000), processors=1,
-            olh_setting="server")
+            olh_setting=setting)
         out = {"v1": extract_user_level_features_diffstats_style(
             sup, ones, 1.0, protocol, domain, n, feature_set="v1")}
         for m in ms:
@@ -117,8 +119,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--protocols", nargs="+",
-                    default=["OUE", "OLH_Server", "HST_Server", "HST_User"])
+    ap.add_argument("--protocols", nargs="+", choices=["OUE", "OLH", "OLH_User", "OLH_Server", "HST_User"],
+                    default=["OUE", "OLH_Server", "OLH_User", "HST_User"],
+                    help="APA protocols (OLH_Server uses S-APA)")
     ap.add_argument("--datasets", nargs="+", default=["zipf", "emoji", "fire"])
     ap.add_argument("--betas", nargs="+", type=float, default=[0.01, 0.05, 0.2])
     ap.add_argument("--seeds", type=int, default=3,

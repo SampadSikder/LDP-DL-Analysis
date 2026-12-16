@@ -9,7 +9,7 @@ from torch.utils.data import DataLoader, Sampler
 from tqdm import tqdm
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
-from ..data import AttackerDataset
+from ..frequency_oracles.dataset import AttackerDataset
 
 
 class BalancedBatchSampler(Sampler):

@@ -22,6 +22,8 @@ import math
 import numpy as np
 from scipy.stats import binom, chisquare
 
+from .frequency_oracles.protocols import theory
+
 OLH_PROTOCOLS = ('OLH', 'OLH_User', 'OLH_Server')
 HST_PROTOCOLS = ('HST_User', 'HST_Server')
 
@@ -58,20 +60,10 @@ def diffstats_detect(support, one_list, epsilon, domain, protocol):
     :return: sorted indices of the flagged users
     """
     e, d = epsilon, domain
-    if protocol == 'OUE':
-        p = 1 / 2
-        q = 1 / (math.exp(e) + 1)
-        p_binomial = (1 / d) * (p + (d - 1) * q)
-    elif protocol in OLH_PROTOCOLS:
-        g = int(round(math.exp(e))) + 1
-        p = math.exp(e) / (math.exp(e) + g - 1)
-        q = 1 / g
-        p_binomial = (1 / d) * (p + (d - 1) * q)
-    elif protocol in HST_PROTOCOLS:
-        p_binomial = 1 / 2
-        p = q = 1 / 2
-    else:
+    if protocol not in ('OUE',) + OLH_PROTOCOLS + HST_PROTOCOLS:
         raise ValueError(f"Diffstats: unknown protocol {protocol!r}")
+    p, q = theory.support_probabilities(protocol, e)
+    p_binomial = theory.p_binomial(protocol, e, d)
 
     # upstream: `if perturb_method == 'HST_Server' or 'HST_User'` is always
     # true, so every protocol's support is binarized (OUE / OLH already are).

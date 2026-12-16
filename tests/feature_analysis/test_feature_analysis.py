@@ -17,7 +17,7 @@ from attacker_detector import feature_analysis as fa
 from attacker_detector import igr
 from attacker_detector import reference_beta as refbeta
 from attacker_detector import threshold_scaling_study as st
-from attacker_detector.data.generators import extract_user_level_features_diffstats_style
+from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
 
 N = 6000
 PROTOCOLS = ['OUE', 'HST_User']

@@ -1,7 +1,7 @@
 """Feature analysis on the frequency oracles: how the detector's input went from the sixteen initial features
 to the current four, measured on the same simulated LDP runs.
 
-Feature sets (columns of attacker_detector/data/generators/features.py unless noted):
+Feature sets (columns of attacker_detector/frequency_oracles/generation/features.py unless noted):
   initial        the sixteen initial features (FEATURE_NAMES)
   initial_plus   those sixteen plus overlap_count, block_projection, block_overlap and excess_share: every
                  feature the detector ever had, ranked together
@@ -56,7 +56,7 @@ import pandas as pd
 
 from . import igr
 from . import reference_beta as refbeta
-from .data.generators.features import FEATURE_NAMES, FEATURE_NAMES_V2
+from .frequency_oracles.generation.features import FEATURE_NAMES, FEATURE_NAMES_V2
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 MARKER = 'analysis_config.json'
@@ -181,8 +181,8 @@ def _is_default(g, defaults):
 def plan(cfg):
     """Every run of the analysis: per attack, protocol and dataset the held-out run at the default point and
     the training run(s), with the threshold and scaling study's seeds."""
-    from config import DATASET_CONFIGS
-    from generate_dataset import ATTACK_H_AO, _oat_seed
+    from .frequency_oracles.config import DATASET_CONFIGS
+    from .frequency_oracles.generation.design import ATTACK_H_AO, _oat_seed
     runs = []
     for attack in cfg['attacks']:
         for P in cfg['protocols'][attack]:
@@ -271,9 +271,10 @@ def seed_check(cfg, runs):
 
 def analytic_columns(one_list, run):
     """The four analytic k-features of the initial set, as the extractor computes them for feature set v1."""
-    from .data.generators import features as F
+    from .frequency_oracles.generation import features as F
+    from .frequency_oracles.protocols import theory
     d = int(run['domain'])
-    p_binomial = F._protocol_pq(run['protocol'], float(run['epsilon']), d)[3]
+    p_binomial = theory.p_binomial(run['protocol'], float(run['epsilon']), d)
     table, k_index, _ = F._k_lookup_table(np.asarray(one_list, dtype=np.float64), d, p_binomial,
                                           with_analytic=True)
     return {name: table[name][k_index] for name in ANALYTIC}
@@ -282,20 +283,19 @@ def analytic_columns(one_list, run):
 def item_diagnostics(support, run, targets, X, labels, block_candidates, cols):
     """overlap_count of every user and what the overlap features and the block features select in this run.
 
-    The anomalous items and the block step are computed as attacker_detector/data/generators/features.py
+    The anomalous items and the block step are computed as attacker_detector/frequency_oracles/generation/features.py
     computes them; the recomputed block_projection / block_overlap and overlap ratio are compared with the
     extractor's columns (cols), so the diagnostics describe the features the detector saw."""
-    from .data.generators import features as F
+    from .frequency_oracles.generation import features as F
+    from .frequency_oracles.protocols import theory
     n, d = support.shape
-    p_binomial = F._protocol_pq(run['protocol'], float(run['epsilon']), d)[3]
+    p_binomial = theory.p_binomial(run['protocol'], float(run['epsilon']), d)
     chunks = F._row_chunks(n, d)
-    item_counts = np.zeros(d, dtype=np.float64)
     reported_counts = np.zeros(d, dtype=np.float64)
     for a, b in chunks:
         S = np.asarray(support[a:b], dtype=np.float64)
-        item_counts = F._add_rows(item_counts, S)
         reported_counts = F._add_rows(reported_counts, (S > 0).astype(np.float64))
-    ratio = item_counts / (n * p_binomial + 1e-10)
+    ratio = reported_counts / (n * p_binomial + 1e-10)
     anomalous = ratio > F.ANOMALY_THRESHOLD
     overlap_count = np.empty(n, dtype=np.float64)
     num_reported = np.empty(n, dtype=np.float64)
@@ -382,7 +382,7 @@ def item_diagnostics(support, run, targets, X, labels, block_candidates, cols):
 
 def simulate_run(run, processors=4):
     """One LDP run -> (n, len(COLUMNS)) float32 feature matrix, labels (int8), diagnostics."""
-    from .data.generators import extract_user_level_features_diffstats_style
+    from .frequency_oracles.generation.features import extract_user_level_features_diffstats_style
     X, targets, support, labels, _, one_list = igr.simulate(run, processors)
     n, d = len(labels), int(run['domain'])
     labels = np.asarray(labels).astype(np.int8)

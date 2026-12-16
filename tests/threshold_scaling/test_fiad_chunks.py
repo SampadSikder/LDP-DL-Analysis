@@ -3,15 +3,15 @@ stacked after the genuine ones (as the generators store them) do not form a fake
 
     python -m unittest tests.threshold_scaling.test_fiad_chunks
 """
-import math
 import unittest
 
 import numpy as np
 
 from attacker_detector.FIAD import fiad_detect
+from attacker_detector.frequency_oracles.protocols.theory import oue_params
 
 EPS = 1.0
-Q = 1 / (math.exp(EPS) + 1)          # OUE: a genuine report supports an item it does not hold w.p. q
+Q = oue_params(EPS).q                # OUE: a genuine report supports an item it does not hold w.p. q
 D, R, R_PRIME, CHUNK = 30, 10, 8, 200
 
 

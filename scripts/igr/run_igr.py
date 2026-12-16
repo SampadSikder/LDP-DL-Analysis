@@ -254,7 +254,7 @@ def _frozen_variants(model_dir):
 
 def process_run(run, args, models, cache_cells):
     from attacker_detector.baselines import BASELINES
-    from attacker_detector.data.generators import extract_user_level_features_diffstats_style
+    from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
 
     root, protocol, dataset = run['root'], run['protocol'], run['dataset_type']
     cell = igr.cell_name(dataset, protocol)
@@ -492,8 +492,8 @@ def uval_dir(root):
 def plan_uval(args):
     """New complete runs of every validation config (output/<data root>_val/<P>/design.json: the model's
     eligible configs, all at the source beta), replicate indices from utility_threshold.REPLICATE_OFFSET."""
-    from config import DATASET_CONFIGS
-    from generate_dataset import ATTACK_H_AO, _oat_seed
+    from attacker_detector.frequency_oracles.config import DATASET_CONFIGS
+    from attacker_detector.frequency_oracles.generation.design import ATTACK_H_AO, _oat_seed
     from attacker_detector import utility_threshold as ut
     data_map = dict(kv.split('=', 1) for kv in (args.data_map or []))
     runs = []
@@ -526,7 +526,7 @@ def plan_uval(args):
 
 
 def cmd_uval(args):
-    from attacker_detector.data.generators import extract_user_level_features_diffstats_style
+    from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
     from attacker_detector import utility_threshold as ut
     runs = plan_uval(args)
     mine = runs[args.shard::args.num_shards]

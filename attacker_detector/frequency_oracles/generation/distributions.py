@@ -2,14 +2,11 @@ import os
 import numpy as np
 import pandas as pd
 
-# Resolve paths relative to this file
-base_dir = os.path.dirname(os.path.abspath(__file__))
-# Go up 3 levels to the workspace root: generators -> data -> attacker_detector -> root
-project_root = os.path.abspath(os.path.join(base_dir, "..", "..", ".."))
+from ...paths import DATASETS_DIR
 
-ZIPF_PATH = os.path.join(project_root, "datasets", "zipf.npy")
-EMOJI_PATH = os.path.join(project_root, "datasets", "emoji.npy")
-FIRE_PATH = os.path.join(project_root, "datasets", "fire.csv")
+ZIPF_PATH = os.path.join(DATASETS_DIR, "zipf.npy")
+EMOJI_PATH = os.path.join(DATASETS_DIR, "emoji.npy")
+FIRE_PATH = os.path.join(DATASETS_DIR, "fire.csv")
 
 _zipf_data = None
 _emoji_data = None

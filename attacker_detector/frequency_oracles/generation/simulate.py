@@ -6,7 +6,6 @@ generate_perturbed_data: draws items and targets from the seed, then runs the pr
 round(n * ratio) rows.
 """
 
-import math
 import numpy as np
 
 from .distributions import (
@@ -14,15 +13,11 @@ from .distributions import (
     generate_emoji_dist,
     generate_fire_dist,
 )
-from .attacks import (
-    perturb_OUE_multi,
-    perturb_OLH,
-    HST_Server,
-    HST_Users,
-    build_support_list_1_OUE,
-    build_support_list_1_OLH,
-    build_support_list_1_OLH_Server,
-)
+from ..protocols.hst import HST_Server, HST_Users
+from ..protocols.olh import perturb_OLH, build_support_list_1_OLH, build_support_list_1_OLH_Server
+from ..protocols.oue import perturb_OUE_multi, build_support_list_1_OUE
+from ..protocols.theory import olh_params
+from .design import ATTACK_H_AO, DEFAULT_ATTACK
 
 
 def get_distribution_generator(dataset_type: str):
@@ -43,7 +38,7 @@ def generate_perturbed_data(
     target_set_size: int,
     splits: int,
     dataset_type: str = 'zipf',
-    h_ao: int = 1,
+    h_ao: int = ATTACK_H_AO[DEFAULT_ATTACK],
     seed: int = None,
     processors: int = 4,
     olh_setting: str = 'server'
@@ -58,8 +53,7 @@ def generate_perturbed_data(
     target_set = set(np.random.choice(domain, size=target_set_size, replace=False))
 
     if protocol == "OLH":
-        g = int(round(math.exp(epsilon))) + 1
-        p = math.exp(epsilon) / (math.exp(epsilon) + g - 1)
+        g, p, _, _ = olh_params(epsilon)
         User_Seed = np.arange(n)
         Y = perturb_OLH(X, User_Seed, g, epsilon)
 

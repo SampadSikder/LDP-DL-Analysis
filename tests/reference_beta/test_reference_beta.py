@@ -20,8 +20,8 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from attacker_detector import reference_beta as rb  # noqa: E402
-from attacker_detector.data.dataset import NpyDataset, load_npy_dataset, apply_feature_set_v3  # noqa: E402
-from attacker_detector.data.generators import FEATURE_NAMES_V2  # noqa: E402
+from attacker_detector.frequency_oracles.dataset import NpyDataset, load_npy_dataset, apply_feature_set_v3  # noqa: E402
+from attacker_detector.frequency_oracles.generation.features import FEATURE_NAMES_V2  # noqa: E402
 
 
 # ------------------------------------------------------------------------------------------
@@ -291,7 +291,7 @@ class TestUtility(unittest.TestCase):
     def test_curve_matches_rundata_on_a_simulated_run(self):
         from attacker_detector import igr
         from attacker_detector.utility_threshold import UtilityRun, igr_curve
-        from config import DATASET_CONFIGS
+        from attacker_detector.frequency_oracles.config import DATASET_CONFIGS
         run = dict(root='x', dataset_type='fire', protocol='OUE', epsilon=1.0, attacker_ratio=0.1,
                    target_set_size=10, splits=4, replicate=1, n=1500,
                    domain=DATASET_CONFIGS['fire']['domain'], h_ao=0, seed=3)

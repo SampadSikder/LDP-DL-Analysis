@@ -1,13 +1,11 @@
 import argparse
 import os
 import shutil
-import sys
 from collections import defaultdict
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from attacker_detector.data.dataset import (  # noqa: E402
+from ...dataset import (
     _CONF_TARGET_SET_SIZE,
     _CONF_ATTACKER_RATIO,
     _CONF_PROTOCOL,
