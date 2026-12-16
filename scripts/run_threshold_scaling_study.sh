@@ -48,7 +48,9 @@
 #   pack      results/<RUN_NAME>.tar.gz without the simulated runs
 #
 # Env: PY, GPUS (default "2"), JOBS (default 4), SHARDS (default 8), PROC (default 4),
-#      ROOTS (default "oat_v3_n500k oat_apa_n500k"), BASELINES (default "diffstats"; "diffstats fiad" adds
+#      ROOTS (default "oat_v3_n500k oat_apa_n500k"; also olh_user_mga-a, olh_user_apa), PROTOCOLS ("ROOT=P1,P2 ..."
+#      limits a root to some of its protocols), TRAINED_VARIANTS (default: all), NO_REUSED_MODELS=1 (no earlier
+#      checkpoint is looked for; every model is trained here), BASELINES (default "diffstats"; "diffstats fiad" adds
 #      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), FIAD_SPLITS (fiad), SKIP_TESTS=1.
 #      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
@@ -107,7 +109,9 @@ stage_check () {
 
 stage_init () {
   # shellcheck disable=SC2086
-  study init --results "$RES" ${ROOTS:+--roots $ROOTS} ${STUDY_CONFIG:+--config $STUDY_CONFIG} --baselines $BASELINES || return 1
+  study init --results "$RES" ${ROOTS:+--roots $ROOTS} ${PROTOCOLS:+--protocols $PROTOCOLS} \
+    ${TRAINED_VARIANTS:+--trained-variants $TRAINED_VARIANTS} ${NO_REUSED_MODELS:+--no-reused-models} \
+    ${STUDY_CONFIG:+--config $STUDY_CONFIG} --baselines $BASELINES || return 1
   echo "$(date '+%F %T') run directory: $RUN_DIR" >> "$RUNS_LOG"
 }
 

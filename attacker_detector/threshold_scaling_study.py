@@ -97,6 +97,10 @@ for _base in ('fixed_beta__four_features_unscaled', 'pooled_beta__four_features_
     for _name, _hp in HP_TESTS.items():
         TRAINED[f'{_base}__{_name}'] = {**TRAINED[_base], 'model': f"{TRAINED[_base]['model']}_{_name}",
                                         'train': dict(_hp), 'scope': HP_SCOPE, 'base_variant': _base}
+# cross-section over epsilon: trained on the settings at ONE epsilon (every beta and r' of the sweep there),
+# tested on every setting. Its calibrations use the validation runs of those settings only (own_settings).
+TRAINED['fixed_eps__four_features_unscaled'] = {
+    **TRAINED['pooled_beta__four_features_unscaled'], 'model': 'fixed_eps_4f_unscaled', 'training_epsilons': [1.0]}
 ALL_BETA_DIR = 'all_beta_calibration'      # second utility threshold of a pooled model trained here
 
 
@@ -108,6 +112,16 @@ def in_scope(spec, protocol, dataset, kind):
 def pooled_training(cfg):
     """True when a trained variant uses the training runs of every beta (they are then planned)."""
     return any(v.get('training_betas') == 'all' for v in cfg['trained_variants'].values())
+
+
+def own_settings(spec, runs):
+    """The runs at the settings a variant trains on (`training_epsilons`; every run when it has none)."""
+    eps = spec.get('training_epsilons')
+    if not eps:
+        return runs
+    return [u for u in runs if any(math.isclose(float(u.run['epsilon']), e, abs_tol=1e-9) for e in eps)]
+
+
 POOLED_UTILITY = 'pooled_beta__utility_threshold'
 POOLED_UTILITY_ALL = 'pooled_beta__utility_threshold__all_beta_calibration'
 
@@ -121,6 +135,31 @@ DEFAULT_ROOTS = {       # data root -> the main sweeps (HST_Server has no APA: i
                      'pooled_from': {'HST_Server': 'oat_apa_n500k'}},
     'oat_apa_n500k': {'attack': 'apa', 'source_beta': 0.05, 'protocols': ['OUE', 'HST_User', 'OLH_Server']},
 }
+# roots init accepts with --roots: the two above (the default) and the OLH-User roots, which never had earlier
+# checkpoints (designs: scripts/threshold_scaling_study/reference/designs/<root>/)
+KNOWN_ROOTS = {
+    **DEFAULT_ROOTS,
+    'olh_user_mga-a': {'attack': 'mga-a', 'source_beta': 0.05, 'protocols': ['OLH_User'], 'reused_models': False},
+    'olh_user_apa': {'attack': 'apa', 'source_beta': 0.05, 'protocols': ['OLH_User'], 'reused_models': False},
+}
+
+
+def roots_from_args(args):
+    """Root specs of init from the command line: --roots, --protocols ROOT=P1,P2 (a subset of a root's
+    protocols), --no-reused-models (every model is trained here; no earlier checkpoint is looked for)."""
+    spec = {r: dict(KNOWN_ROOTS[r]) for r in (args.roots or DEFAULT_ROOTS)}
+    for item in args.protocols or []:
+        root, _, ps = item.partition('=')
+        ps = [p for p in ps.split(',') if p]
+        if root not in spec or not ps or set(ps) - set(KNOWN_ROOTS[root]['protocols']):
+            raise SystemExit(f"--protocols {item}: expected ROOT=P1,P2 with a root of --roots and protocols of "
+                             f"{ {r: KNOWN_ROOTS[r]['protocols'] for r in spec} }")
+        spec[root]['protocols'] = ps
+    if args.no_reused_models:
+        for rc in spec.values():
+            rc['reused_models'] = False
+            rc.pop('pooled_from', None)
+    return spec
 # the fixed-beta runs' settings (scripts/run_beta_fixed.sh FT array)
 TRAIN = {'train_samples': 500_000, 'val_size': 0.10, 'seed': 42, 'epochs': 50, 'patience': 10,
          'batch_size': 256, 'lr': 0.0005, 'dropout': 0.2, 'balanced_batches': True, **igr.FT_SPEC}
@@ -299,7 +338,11 @@ def cmd_init(args):
     if os.path.commonpath([os.path.abspath(run_dir), results]) != results:
         raise SystemExit(f'the run directory must be below {results}')
     override = _read(args.config) if args.config else {}
-    roots_spec = override.get('roots') or {r: DEFAULT_ROOTS[r] for r in (args.roots or DEFAULT_ROOTS)}
+    roots_spec = override.get('roots') or roots_from_args(args)
+    variants = override.get('trained_variants') or args.trained_variants or list(TRAINED)
+    unknown = [v for v in variants if v not in TRAINED]
+    if unknown:
+        raise SystemExit(f'init: unknown variant(s) {unknown}; known: {list(TRAINED)}')
     reference = override.get('reference_dir', REFERENCE)
     ref = _read(os.path.join(reference, 'reused.json')) if os.path.exists(os.path.join(reference, 'reused.json')) else {}
     problems, roots = [], {}
@@ -378,8 +421,7 @@ def cmd_init(args):
     cfg = {'study': 'threshold_and_scaling_study', 'created': time.strftime('%F %T'), 'git': _git(),
            'command': ' '.join(sys.argv), 'results': results, 'roots': roots,
            'train': {**TRAIN, **override.get('train', {})},
-           'trained_variants': {k: v for k, v in TRAINED.items()
-                                if k in override.get('trained_variants', list(TRAINED))},
+           'trained_variants': {k: v for k, v in TRAINED.items() if k in variants},
            'pooled_all_beta_calibration': bool(override.get('pooled_all_beta_calibration', True)),
            'heldout_baselines': list(override.get('heldout_baselines', args.baselines)),
            'baselines_only_at': dict(override.get('baselines_only_at', {})),
@@ -695,6 +737,7 @@ def train_model(cfg, variant, root, protocol, kind, dataset, device):
                 'training_method': 'none' if kind == 'in_dist' else 'cross', 'train_datasets': tds,
                 'test_dataset': dataset, 'source_beta': src_beta, 'features': spec['features'],
                 'training_betas': 'every beta of the sweep' if pooled else 'source beta only',
+                'training_epsilons': spec.get('training_epsilons') or 'every epsilon of the sweep',
                 'per_run_scaling': spec['per_run_scaling'], 'feature_source': spec['source'],
                 'global_scaling': 'one z-score fitted on the optimization rows, applied unchanged everywhere',
                 'hyperparameters': hp}
@@ -706,6 +749,9 @@ def train_model(cfg, variant, root, protocol, kind, dataset, device):
     if pooled:          # plus the configs at the other betas: every config of the sweep, equal rows each
         opt_runs += load_runs(cfg, root, 'train_other', protocol, tds)
         val_runs += load_runs(cfg, root, 'validation_other', protocol, tds)
+    opt_runs, val_runs = own_settings(spec, opt_runs), own_settings(spec, val_runs)
+    if not opt_runs or not val_runs:
+        raise RuntimeError(f"no training or validation run at epsilon {spec.get('training_epsilons')}")
     X_opt, y_opt, f_opt = _stack(opt_runs, spec)
     X_va, y_va, f_va = _stack(val_runs, spec)
     del opt_runs, val_runs
@@ -836,6 +882,7 @@ def detectors(cfg, root, protocol, kind, dataset):
                                                   _thr(os.path.join(d, ALL_BETA_DIR), 'threshold_utility.json'))]
         out.append({'model': spec['model'], 'variant': variant, 'dir': d, 'source': spec['source'],
                     'features': spec['features'], 'norm': refbeta.load_scaler(d), 'pooled_training': pooled,
+                    'training_epsilons': spec.get('training_epsilons'),
                     'ft_spec': {**igr.FT_SPEC, **{k: v for k, v in spec.get('train', {}).items() if k in igr.FT_SPEC}},
                     'thresholds': {k: v for k, v in thr if v is not None}})
     return out
@@ -946,6 +993,9 @@ def cmd_select(args):
                                          'one utility-validation run of every config of the sweep (every '
                                          'training beta)'))
                     for variant, runs, pop in todo:
+                        if det.get('training_epsilons'):
+                            runs = own_settings(det, runs)
+                            pop += f", at the model's training epsilon {det['training_epsilons']} only"
                         out = variant_dir(cfg, os.path.dirname(variant) or variant, root, kind, D, P)
                         if os.path.basename(variant) == ALL_BETA_DIR:
                             out = os.path.join(out, ALL_BETA_DIR)
@@ -1013,7 +1063,13 @@ def main(argv=None):
     ap.add_argument('cmd', choices=['init', 'extend', 'plan', 'simulate', 'baselines', 'train', 'select', 'score', 'table'])
     ap.add_argument('--run-dir', required=True)
     ap.add_argument('--results', default=os.path.join(ROOT, 'results'), help='init: where existing results live')
-    ap.add_argument('--roots', nargs='+', choices=sorted(DEFAULT_ROOTS), help='init: data roots (default: both)')
+    ap.add_argument('--roots', nargs='+', choices=sorted(KNOWN_ROOTS),
+                    help=f'init: data roots (default: {" ".join(DEFAULT_ROOTS)})')
+    ap.add_argument('--protocols', nargs='+', metavar='ROOT=P1,P2',
+                    help="init: only these protocols of a root (default: every protocol of the root)")
+    ap.add_argument('--no-reused-models', action='store_true',
+                    help='init: no earlier checkpoint is looked for; only the variants trained here are scored')
+    ap.add_argument('--trained-variants', nargs='+', help='init: the variants to train (default: all)')
     ap.add_argument('--config', help='init: JSON overriding roots / train settings (tests, smoke runs)')
     ap.add_argument('--baselines', nargs='*', default=['diffstats'], choices=['diffstats', 'fiad'],
                     help='init: baselines flagged on the held-out runs (FIAD is slow)')

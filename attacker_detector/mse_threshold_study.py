@@ -75,6 +75,8 @@ MSE_MODELS = {
     'fixed_beta__four_features_unscaled': ['source_beta'],
     'fixed_beta__three_features_unscaled': ['source_beta'],
     'pooled_beta__four_features_unscaled': ['source_beta', 'all_beta', 'beta_equal'],
+    # trained at one epsilon (every beta there): validation runs of its own training settings, every run once
+    'fixed_eps__four_features_unscaled': ['all_beta'],
 }
 RULES = [o + CALIBRATIONS[c][1] for c in CALIBRATIONS for o in ('mse', 'igr')]
 OBJECTIVES = {
@@ -211,8 +213,9 @@ def cmd_init(args):
     # one of the four-feature models must be there
     mse_models = {v: c for v, c in MSE_MODELS.items() if v in src['trained_variants']}
     skipped = [v for v in MSE_MODELS if v not in mse_models]
-    if not set(mse_models) & {'fixed_beta__four_features_unscaled', 'pooled_beta__four_features_unscaled'}:
-        problems.append(f'{source} has neither four-feature unscaled variant; add them there first (scripts/'
+    if not set(mse_models) & {'fixed_beta__four_features_unscaled', 'pooled_beta__four_features_unscaled',
+                              'fixed_eps__four_features_unscaled'}:
+        problems.append(f'{source} has no four-feature unscaled variant; add one there first (scripts/'
                         f'run_threshold_scaling_study.sh extend ...)')
     for variant in mse_models:
         for root, rc in src['roots'].items():
@@ -445,6 +448,9 @@ def cmd_select(args):
                         if all(os.path.exists(os.path.join(out, f'threshold_{o}.json')) for o in OBJECTIVES):
                             continue
                         runs, pop = pops[calibration]
+                        if det.get('training_epsilons'):      # a model of one epsilon: its own settings only
+                            runs = st.own_settings(det, runs)
+                            pop += f", at the model's training epsilon {det['training_epsilons']} only"
                         recs = _select(det, runs, scorer, out, {**base, 'variant': det['variant'],
                                                                 'calibration': calibration,
                                                                 'calibration_population': pop},

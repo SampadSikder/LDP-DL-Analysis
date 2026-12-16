@@ -24,6 +24,7 @@ FIRST = list(st.TRAINED)[:3]                    # what the run directory starts 
 ADDED = 'fixed_beta__four_features_unscaled'    # added to the finished run directory by `extend`
 POOLED = ['pooled_beta__four_features_scaled__control', 'pooled_beta__four_features_unscaled']   # added too
 HP = [v for v, spec in st.TRAINED.items() if 'scope' in spec]      # the small hyperparameter test, added too
+FIXED_EPS = 'fixed_eps__four_features_unscaled'   # trained at epsilon 1 only (every beta there), added too
 
 
 def _design():
@@ -104,6 +105,19 @@ class StudyPipeline(unittest.TestCase):
     def test_all_stages_succeed_and_reused_results_untouched(self):
         self.assertEqual(self.rc, 0)
         self.assertEqual(self.before, self.after)
+
+    def test_roots_from_the_command_line(self):
+        ap = lambda **k: type('A', (), {'roots': None, 'protocols': None, 'no_reused_models': False, **k})()
+        self.assertEqual(st.roots_from_args(ap()), st.DEFAULT_ROOTS)
+        spec = st.roots_from_args(ap(roots=['oat_v3_n500k', 'olh_user_apa'], protocols=['oat_v3_n500k=HST_User'],
+                                     no_reused_models=True))
+        self.assertEqual({r: rc['protocols'] for r, rc in spec.items()},
+                         {'oat_v3_n500k': ['HST_User'], 'olh_user_apa': ['OLH_User']})
+        self.assertTrue(all(rc['reused_models'] is False and 'pooled_from' not in rc for rc in spec.values()))
+        self.assertEqual(st.DEFAULT_ROOTS['oat_v3_n500k']['protocols'], ['OUE', 'HST_User', 'OLH_Server', 'HST_Server'])
+        for bad in (['oat_apa_n500k=HST_Server'], ['olh_user_apa=OLH_User'], ['oat_v3_n500k=']):
+            with self.assertRaises(SystemExit):
+                st.roots_from_args(ap(protocols=bad))
 
     def test_init_refuses_an_existing_directory(self):
         with self.assertRaises(SystemExit):
@@ -206,7 +220,10 @@ class StudyPipeline(unittest.TestCase):
                 self.assertEqual(man['budget']['optimization_attackers'], 270)
                 self.assertEqual(man['budget']['validation_rows'], 60)
                 pooled = spec.get('training_betas') == 'all'
-                self.assertEqual(len(man['eligible_configs']), n_cfg * 3 // 2 if pooled else n_cfg)
+                one_eps = spec.get('training_epsilons')      # epsilon 1 only: (1, 0.05) and (1, 0.1) per dataset
+                self.assertEqual(len(man['eligible_configs']), n_cfg if one_eps or not pooled else n_cfg * 3 // 2)
+                if one_eps:
+                    self.assertEqual({c['epsilon'] for c in man['eligible_configs']}, {1.0})
                 self.assertEqual(man['training_betas'], [0.05, 0.1] if pooled else [0.05])
                 q = [c['optimization_rows_per_class'] for c in man['eligible_configs']]
                 self.assertLessEqual(max(q) - min(q), 1)        # every config weighs the same
@@ -219,8 +236,8 @@ class StudyPipeline(unittest.TestCase):
         self.assertEqual(a, b)
 
     def test_extend_adds_a_variant_and_keeps_what_was_finished(self):
-        self.assertEqual(list(self.cfg['trained_variants']), FIRST + [ADDED] + POOLED + HP)
-        self.assertEqual([e['variants'] for e in self.cfg['extensions']], [[ADDED] + POOLED + HP])
+        self.assertEqual(list(self.cfg['trained_variants']), FIRST + [ADDED] + POOLED + HP + [FIXED_EPS])
+        self.assertEqual([e['variants'] for e in self.cfg['extensions']], [[ADDED] + POOLED + HP + [FIXED_EPS]])
         now = dict((p, (s, m)) for p, s, m in self._listing(os.path.join(self.run_dir, 'variants')))
         for p, size, mtime in self.first_models:           # no finished model or threshold was written again
             self.assertEqual(now[p], (size, mtime), p)
@@ -236,13 +253,19 @@ class StudyPipeline(unittest.TestCase):
         df = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
         key = ['dataset_type', 'epsilon', 'attacker_ratio', 'kind', 'model', 'threshold_rule']
         new = df.model.isin(['fixed_beta_4f_unscaled', 'pooled_beta_4f_scaled_control', 'pooled_beta_4f_unscaled']
-                            + [st.TRAINED[v]['model'] for v in HP])
+                            + [st.TRAINED[v]['model'] for v in HP] + ['fixed_eps_4f_unscaled'])
         old = df[~new].sort_values(key).reset_index(drop=True)
         pd.testing.assert_frame_equal(old, self.first_scores.sort_values(key).reset_index(drop=True))
         # runs x kinds x threshold rules: fixed beta 2; each pooled model p > 0.5, F1, utility, utility all-beta
         # plus the hyperparameter test on the 3 zipf runs, in-distribution: 2 fixed-beta models x 2 rules and
         # 2 pooled-beta models x 4 rules
-        self.assertEqual(len(df) - len(old), 9 * 2 * (2 + 2 * 4) + 3 * (2 * 2 + 2 * 4))
+        # the epsilon-1 model has the pooled models' four rules
+        self.assertEqual(len(df) - len(old), 9 * 2 * (2 + 3 * 4) + 3 * (2 * 2 + 2 * 4))
+        for sub in ('', st.ALL_BETA_DIR):          # its cut-offs are calibrated at its training epsilon only
+            rec = st._read(os.path.join(st.variant_dir(self.cfg, FIXED_EPS, ROOT_NAME, 'in_dist', 'fire', P), sub,
+                                        'threshold_utility.json'))
+            self.assertEqual({r['epsilon'] for r in rec['utility_validation_runs']}, {1.0})
+        self.assertEqual(rec['calibration_betas'], [0.05, 0.1])
         self.assertEqual(set(df[df.model == 'pooled_beta_4f_unscaled'].threshold_rule),
                          {'fixed_p0.5', 'f1', 'utility', 'utility_all_beta'})
         rec = st._read(os.path.join(st.variant_dir(self.cfg, POOLED[1], ROOT_NAME, 'cross', 'fire', P),
@@ -325,10 +348,10 @@ class StudyPipeline(unittest.TestCase):
         per_run = df.groupby(['dataset_type', 'epsilon', 'attacker_ratio']).size()
         self.assertEqual(len(per_run), 9)
         # 3 reference rows + 2 kinds x (pooled 4 rules + existing 2 + 4 fixed-beta trained x 2 + 2 pooled trained x 4)
-        # zipf runs also carry the 12 rows of the hyperparameter test
+        # + the epsilon-1 model x 4; zipf runs also carry the 12 rows of the hyperparameter test
         zipf = per_run.index.get_level_values('dataset_type') == 'zipf'
-        self.assertTrue((per_run[~zipf] == 3 + 2 * 22).all())
-        self.assertTrue((per_run[zipf] == 3 + 2 * 22 + 12).all())
+        self.assertTrue((per_run[~zipf] == 3 + 2 * 26).all())
+        self.assertTrue((per_run[zipf] == 3 + 2 * 26 + 12).all())
         u = st.load_runs(self.cfg, ROOT_NAME, 'heldout_test', P, ['zipf'])[0]
         row = df[(df.dataset_type == 'zipf') & (df.model == 'oracle') & (df.seed == u.run['seed'])].iloc[0]
         self.assertEqual(int(row.TP), int(u.labels.sum()))

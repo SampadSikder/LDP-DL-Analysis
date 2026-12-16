@@ -39,6 +39,9 @@ VARIANTS = [
     ('Pooled beta + MSE threshold, equal-weight-per-beta calibration', 'pooled_beta_4f_unscaled', 'mse_beta_equal'),
     ('Pooled beta + IGR threshold, equal-weight-per-beta calibration', 'pooled_beta_4f_unscaled', 'igr_beta_equal'),
     ('Pooled beta + validation-F1 threshold', 'pooled_beta_4f_unscaled', 'f1'),
+    # cross-section over epsilon: trained at epsilon 1 only (every beta there), cut-offs from those settings
+    ('Fixed eps + fixed threshold', 'fixed_eps_4f_unscaled', 'fixed_p0.5'),
+    ('Fixed eps + MSE threshold', 'fixed_eps_4f_unscaled', 'mse_all_beta'),
     ('Diffstats', 'diffstats', ''),
     ('FIAD', 'fiad', ''),
     ('No removal', 'no_defense', ''),

@@ -188,6 +188,20 @@ class MseStudyPipeline(unittest.TestCase):
                         if cal != 'beta_equal':
                             self._close(mine['validation_objective']['mse'], mine['validation_mean_mse_target'])
 
+    def test_the_epsilon_1_model_is_calibrated_on_its_own_settings(self):
+        v = 'fixed_eps__four_features_unscaled'
+        self.assertEqual(self.cfg['mse_models'][v], ['all_beta'])
+        for kind in ('in_dist', 'cross'):
+            rec = st._read(os.path.join(ms.threshold_dir(self.cfg, v, ROOT_NAME, kind, 'fire', P, 'all_beta'),
+                                        'threshold_mse.json'))
+            self.assertEqual({r['epsilon'] for r in rec['utility_validation_runs']}, {1.0})
+            self.assertEqual(rec['calibration_betas'], [0.05, 0.1])
+            self.assertEqual('fire' in {r['dataset_type'] for r in rec['utility_validation_runs']}, kind == 'in_dist')
+        df = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
+        self.assertEqual(set(df[df.model == 'fixed_eps_4f_unscaled'].threshold_rule),
+                         {'fixed_p0.5', 'f1', 'utility', 'utility_all_beta', 'mse_all_beta', 'igr_all_beta'})
+        self.assertEqual(set(df[df.model == 'fixed_eps_4f_unscaled'].epsilon), {0.5, 1.0})     # tested at every epsilon
+
     def test_scores_and_tables(self):
         df = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
         self.assertEqual(len(df.groupby(['dataset_type', 'epsilon', 'attacker_ratio'])), 9)

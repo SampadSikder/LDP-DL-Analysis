@@ -17,6 +17,8 @@ Output: results/figures/frequency_oracle/mse_threshold_scaling_study/
                                              model next to the cross-dataset model
   transfer/paired_<version>_<attack>.png     paired dot plot: F1 and gain G, in-distribution -> cross-dataset,
                                              one row per protocol and dataset
+  cross_sec_eps_beta/fixed_eps/<kind>/       cross-section over epsilon: the model trained at epsilon 1 only
+  cross_sec_eps_beta/fixed_beta/<kind>/      cross-section over beta: the model trained at beta 0.05 only
   tables/*.csv                               the numbers behind the README tables
 
 Four versions: fixed beta / pooled beta x fixed threshold / MSE threshold (four unscaled features). Metrics: F1,
@@ -69,6 +71,15 @@ HE_RUNS = [os.path.join(ROOT, 'results', 'eps_1_2_4_6_mse_threshold_study'),
            os.path.join(ROOT, 'results', 'figures', 'frequency_oracle', 'mse_threshold_scaling_study', 'high_eps',
                         'eps_1_2_4_6_mse_threshold_study')]
 HE_RUN = next((x for x in HE_RUNS if glob.glob(os.path.join(x, 'scores', '*', 'scored_runs.csv'))), HE_RUNS[0])
+# re-simulation (scripts/run_cross_section_study.sh resim): HST-User under both attacks and OLH-Server under APA,
+# every run simulated again and the models trained again; where it has scored runs, its rows replace the main run's
+# rows of those attack-protocol pairs (FIAD included: flagged on its own held-out runs)
+RESIM_RUN = os.path.join(ROOT, 'results', 'hst_user_olh_server_apa_mse_threshold_study')
+# cross-section over epsilon (same script, part fixed_eps): the model trained at epsilon 1 only, for the other pairs
+# (the re-simulation run trains it for its own pairs). Only that model's rows are read from this run.
+FIXED_EPS_RUN = os.path.join(ROOT, 'results', 'fixed_eps_mse_threshold_study')
+FIXED_EPS_MODEL = 'fixed_eps_4f_unscaled'
+XSEC = 'cross_sec_eps_beta'
 HIGH_BETAS = [0.10, 0.15, 0.20]
 HB_PARS = [('epsilon', r'privacy budget $\varepsilon$', 1.0), ('splits', "targets per fake user $r'$", 4)]
 HE_PARS = [('epsilon', r'privacy budget $\varepsilon$', 1.0)]
@@ -106,20 +117,48 @@ OURS = 'Pooled beta + MSE threshold'              # the version compared with th
 # every run counting once. 'mse' = validation runs at beta 0.05 only (the earlier figures); 'mse_beta_equal' = every
 # beta counting once (needs the select + score stages of the MSE study with that calibration).
 POOLED_MODEL, POOLED_MSE_RULE = 'pooled_beta_4f_unscaled', 'mse_all_beta'
+# cross-section studies: (folder, held-out parameter, training value, what it trained on, the two versions)
+XSECS = [
+    ('fixed_eps', 'epsilon', 1.0, 'ε = 1',
+     'the 9 settings at ε = 1 (β 0.01 to 0.20 at r′ = 4; r′ 2 to 8 at β = 0.05)',
+     [('Fixed eps + fixed threshold', 'Trained at ε = 1 only, fixed threshold', style.TAB[0], 'o', '--', False),
+      ('Fixed eps + MSE threshold', 'Trained at ε = 1 only, MSE threshold', style.TAB[2], '^', '-', True)]),
+    ('fixed_beta', 'attacker_ratio', 0.05, 'β = 0.05',
+     'the 9 settings at β = 0.05 (ε 0.1 to 1 at r′ = 4; r′ 2 to 8 at ε = 1)',
+     [('Fixed beta + fixed threshold', 'Trained at β = 0.05 only, fixed threshold', style.TAB[0], 'o', '--', False),
+      ('Fixed beta + MSE threshold', 'Trained at β = 0.05 only, MSE threshold', style.TAB[2], '^', '-', True)]),
+]
+X_REF = ('Pooled beta + MSE threshold', 'Trained on all 14 settings, MSE threshold', style.TAB[3], 'D', '-.', True)
 BASES = [('Diffstats', 'Diffstats', TS.C_DIFF, 's', ':', False), ('FIAD', 'FIAD', TS.C_FIAD, 'v', '--', False)]
 C_NONE, C_ORACLE, C_IN, C_CROSS = TS.C_NONE, style.MUTED, style.TAB_LIGHT[0], style.TAB[0]
 
 
 # ------------------------------------------------------------------ data
-def load(run_dir, extra_dirs=(), high_run=None):
+def _scored(run):
+    return pd.concat([pd.read_csv(f) for f in sorted(glob.glob(os.path.join(run, 'scores', '*', 'scored_runs.csv')))],
+                     ignore_index=True)
+
+
+def load(run_dir, extra_dirs=(), high_run=None, resim_run=None, fixed_eps_run=None):
     """Every scored run of the four versions, the three references and FIAD, with the gain G. extra_dirs: further
     MSE-study run directories (the OLH-User run, the higher-epsilon run), whose held-out runs carry FIAD's flags
-    (model 'fiad'). high_run: the higher-beta sweep (pooled model only). Column setting: 'main', 'higheps' (setting_of
-    the root) or 'b<beta>' (every row of the higher-beta sweep)."""
-    files = sorted(glob.glob(os.path.join(run_dir, 'scores', '*', 'scored_runs.csv')))
-    for x in extra_dirs:
-        files += sorted(glob.glob(os.path.join(x, 'scores', '*', 'scored_runs.csv')))
-    d = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
+    (model 'fiad'). high_run: the higher-beta sweep (pooled model only). resim_run: the re-simulation run; its rows
+    replace the main run's rows of its attack-protocol pairs (column resim). fixed_eps_run: only the rows of the
+    model trained at epsilon 1. Column setting: 'main', 'higheps' (setting_of the root) or 'b<beta>' (every row of the
+    higher-beta sweep)."""
+    d = _scored(run_dir).assign(resim=False)
+    resim_pairs = set()
+    if resim_run:
+        r = _scored(resim_run).assign(resim=True)
+        resim_pairs = set(zip(r.attack, r.protocol))
+        old = pd.Series([k in resim_pairs for k in zip(d.attack, d.protocol)], index=d.index)
+        print(f're-simulation: {int(old.sum())} rows of {sorted(resim_pairs)} replaced by {len(r)} from {resim_run}')
+        d = pd.concat([d[~old], r], ignore_index=True)
+    frames = [d] + [_scored(x).assign(resim=False) for x in extra_dirs]
+    if fixed_eps_run:
+        e = _scored(fixed_eps_run).assign(resim=False)
+        frames.append(e[e.model == FIXED_EPS_MODEL])
+    d = pd.concat(frames, ignore_index=True)
     redo_files = sorted(glob.glob(os.path.join(OLH_USER_FIAD, '*', '*', '*.csv')))
     if redo_files:
         redo = pd.concat([pd.read_csv(f) for f in redo_files], ignore_index=True)
@@ -135,6 +174,9 @@ def load(run_dir, extra_dirs=(), high_run=None):
         d = pd.concat([d, h], ignore_index=True)
     names = {(m, r): v for v, m, r in VARIANTS if v in [x[0] for x in VERSIONS] and v != OURS}
     names[(POOLED_MODEL, POOLED_MSE_RULE)] = OURS
+    # the model trained at epsilon 1: probability 0.5, and the MSE cutoff from validation runs of its 9 settings
+    names[(FIXED_EPS_MODEL, 'fixed_p0.5')] = 'Fixed eps + fixed threshold'
+    names[(FIXED_EPS_MODEL, 'mse_all_beta')] = 'Fixed eps + MSE threshold'
     pooled = d[d.model == POOLED_MODEL]
     lacking = sorted(set(pooled.root) - set(pooled.root[pooled.threshold_rule == POOLED_MSE_RULE]))
     if lacking:
@@ -148,9 +190,9 @@ def load(run_dir, extra_dirs=(), high_run=None):
     for a in PROTOCOLS:
         f = TS.fiad_runs(a, T_RUN)
         if f is not None:
-            f = f.copy()
-            f['variant'], f['kind'], f['setting'] = 'FIAD', 'both', 'main'
-            rows.append(f[['setting', 'attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size',
+            f = f[~f.protocol.isin([P for aa, P in resim_pairs if aa == a])].copy()   # those carry their own FIAD rows
+            f['variant'], f['kind'], f['setting'], f['resim'] = 'FIAD', 'both', 'main', False
+            rows.append(f[['resim', 'setting', 'attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size',
                            'splits', 'kind', 'variant', 'f1', 'precision', 'recall', 'igr', 'flagged', 'n']])
     d = pd.concat(rows, ignore_index=True)
     d = replace_fiad(d, os.path.join(OLH_USER_T_RUN, 'baseline_runs', 'baseline_runs.csv'))
@@ -259,13 +301,17 @@ def _finish(fig, axes, path, pars=PARS):
     plt.close(fig)
 
 
-def lines_figure(d, kind, attack, protocol, series, path, title, sub, pars=PARS, defaults=None, setting='main'):
-    """Rows: the six metrics. Columns: the sweeps in `pars`. `series` = (variant, label, colour, marker, ls, filled)."""
+def lines_figure(d, kind, attack, protocol, series, path, title, sub, pars=PARS, defaults=None, setting='main',
+                 mark=None):
+    """Rows: the six metrics. Columns: the sweeps in `pars`. `series` = (variant, label, colour, marker, ls, filled).
+    mark = (parameter, value): a vertical line at that value in the parameter's column (the training value)."""
     fig, axes = _grid(title, sub, len(pars))
     for j, (par, _, _) in enumerate(pars):
         s = sweep(d, kind, attack, protocol, par, defaults, setting)
         for i, (col, _, _) in enumerate(METRICS):
             ax = axes[i, j]
+            if mark and par == mark[0]:
+                ax.axvline(mark[1], color=style.INK_SECONDARY, lw=1.0, ls=(0, (1, 2)), zorder=0)
             if col in LIM:
                 _refs(ax, s, par, col)
             elif col == 'flagged_pct':                    # ideal = exactly the fake users = β of the user base
@@ -514,10 +560,12 @@ def transfer_table(ov_in, ov_cross):
 
 
 # ------------------------------------------------------------------ main
-def main(run_dir, olh_user_run=OLH_USER_RUN, high_run=HIGH_RUN, he_run=HE_RUN):
+def main(run_dir, olh_user_run=OLH_USER_RUN, high_run=HIGH_RUN, he_run=HE_RUN, resim_run=RESIM_RUN,
+         fixed_eps_run=FIXED_EPS_RUN):
     run_dir = run_dir.rstrip('/')
     has = lambda x: bool(x) and bool(glob.glob(os.path.join(x, 'scores', '*', 'scored_runs.csv')))
-    d = load(run_dir, [x for x in (olh_user_run, he_run) if has(x)], high_run if has(high_run) else None)
+    d = load(run_dir, [x for x in (olh_user_run, he_run) if has(x)], high_run if has(high_run) else None,
+             resim_run if has(resim_run) else None, fixed_eps_run if has(fixed_eps_run) else None)
     for sub in ('in_dist/versions', 'in_dist/baseline', 'cross/versions', 'cross/baseline', 'transfer', 'tables'):
         os.makedirs(os.path.join(OUT, sub), exist_ok=True)
     series_v = [(v, lab, c, mk, ls, filled) for v, _, lab, c, mk, ls, filled in VERSIONS]
@@ -551,8 +599,112 @@ def main(run_dir, olh_user_run=OLH_USER_RUN, high_run=HIGH_RUN, he_run=HE_RUN):
             n += 2
     if (d.setting != 'main').any():
         n += extension_figures(d, kinds)
+    n += cross_section_figures(d, kinds)
     write_readme(d, ov_in, ov_cross)
     print(f'{n} figures -> {OUT}')
+
+
+def xsec_has(d, variants, attack, protocol):
+    return (d.variant.isin(variants) & (d.attack == attack) & (d.protocol == protocol) & (d.setting == 'main')).any()
+
+
+def cross_section_figures(d, kinds):
+    """cross_sec_eps_beta/<study>/<kind>/<attack>_<protocol>.png: a model trained at one value of a parameter,
+    along the three sweeps; and tables/cross_sec_<study>_<kind>.csv."""
+    n = 0
+    for stem, par, value, vlabel, trained_on, series in XSECS:
+        variants = [v for v, *_ in series]
+        for kind, kdesc in kinds.items():
+            frames = []
+            for a in PROTOCOLS:
+                for P in PROTOCOLS[a]:
+                    if not xsec_has(d, variants, a, P):
+                        continue
+                    os.makedirs(os.path.join(OUT, XSEC, stem, kind), exist_ok=True)
+                    lines_figure(d, kind, a, P, series + [X_REF], os.path.join(OUT, XSEC, stem, kind, f'{a}_{P}.png'),
+                                 f'{ALABEL[a]} · {PLABEL[P]}: trained at {vlabel} only, tested along ε, β and r′ '
+                                 f'({kind.replace("_", "-")})',
+                                 f'Model trained on {trained_on}; dotted vertical line = its training value. Every other '
+                                 f'point of that column is a value the model never saw. Dash-dot red = the model trained on '
+                                 f'all 14 settings. Mean over the three datasets; the other two parameters at their default '
+                                 f'(ε = 1, β = 0.05, r′ = 4). {kdesc}.', mark=(par, value))
+                    n += 1
+                    frames += [sweep(d, kind, a, P, q).assign(attack=a, protocol=P, sweep=q) for q, _, _ in PARS]
+            if frames:
+                x = pd.concat(frames)
+                x[x.variant.isin(variants + [X_REF[0], 'No removal', 'Perfect removal'])] \
+                    .to_csv(os.path.join(OUT, 'tables', f'cross_sec_{stem}_{kind}.csv'), index=False)
+    return n
+
+
+def xsec_table(d, kind, stem, col, label):
+    """One cross-section study: `col` at each test value of the held-out parameter, per attack · protocol · version."""
+    _, par, value, vlabel, _, series = next(x for x in XSECS if x[0] == stem)
+    names = {v: lab for v, lab, *_ in series + [X_REF]}
+    variants = [v for v, *_ in series]
+    vals, rows = sorted(d[d.setting == 'main'][par].round(6).unique()), []
+    for a in PROTOCOLS:
+        for P in PROTOCOLS[a]:
+            if not xsec_has(d, variants, a, P):
+                continue
+            s = sweep(d, kind, a, P, par)
+            for v in variants + [X_REF[0]] + (['No removal'] if col in LIM else []):
+                y = s[s.variant == v]
+                rows.append([f'{ALABEL[a]} · {PLABEL[P]} · {names.get(v, v)}'] +
+                            [fmt(col, float(y[np.isclose(y[par], t)][col].mean())) if np.isclose(y[par], t).any() else '–'
+                             for t in vals])
+    sym = 'ε' if par == 'epsilon' else 'β'
+    head = [f'{sym} = {t:g}' + (' (trained)' if np.isclose(t, value) else '') for t in vals]
+    return (f'**{label} by test {sym}, trained at {vlabel} only, {kind.replace("_", "-")} models**\n\n'
+            + md_table(['Attack · protocol · version'] + head, rows))
+
+
+def cross_section_section(d):
+    blocks, pending = [], []
+    for stem, par, value, vlabel, trained_on, series in XSECS:
+        variants = [v for v, *_ in series]
+        pairs = [(a, P) for a in PROTOCOLS for P in PROTOCOLS[a] if xsec_has(d, variants, a, P)]
+        missing = [f'{ALABEL[a]} · {PLABEL[P]}' for a in PROTOCOLS for P in PROTOCOLS[a] if (a, P) not in pairs]
+        if not pairs:
+            pending.append(f'- **Trained at {vlabel} only** (`{XSEC}/{stem}/`): no scored runs yet '
+                           f'(`scripts/run_cross_section_study.sh`).')
+            continue
+        links = []
+        for kind in ('in_dist', 'cross'):
+            links.append(f'- **{"In-distribution models" if kind == "in_dist" else "Cross-dataset models"}**: '
+                         + ' · '.join(f'[{ALABEL[a]} · {PLABEL[P]}]({XSEC}/{stem}/{kind}/{a}_{P}.png)' for a, P in pairs))
+        tables = [xsec_table(d, kind, stem, col, label) for col, label in (('f1', 'F1'), ('igr', 'IGR'))
+                  for kind in ('in_dist', 'cross')]
+        blocks.append(f'''### Trained at {vlabel} only: `{XSEC}/{stem}/`
+
+Trained on {trained_on}.''' + (f' Not yet available for: {", ".join(missing)}.' if missing else '') + f'''
+
+{chr(10).join(links)}
+
+CSV: `tables/cross_sec_{stem}_<kind>.csv`.
+
+{chr(10).join(tables)}''')
+    return f"""
+## Cross-section studies: `{XSEC}/`
+
+A model is trained at ONE value of a parameter and tested along the three sweeps, so that every other value of that
+parameter is unseen in training and in the choice of the cutoff. Four unscaled features, same training procedure and
+budget as the other models (the ε = 1 model: 400,000 rows instead of 500,000, because 9 settings share the fake
+users of the β = 0.01 training runs).
+
+- **Trained at ε = 1 only** (model `fixed_eps_4f_unscaled`): every β and r′ of the design at ε = 1; tested at
+  ε = 0.1 to 1. Fixed threshold = probability 0.5; MSE threshold from validation runs of its own 9 settings.
+- **Trained at β = 0.05 only**: the fixed-β model of the versions above, shown here as the cross-section over β;
+  tested at β = 0.01 to 0.20. Fixed threshold = best validation F1; MSE threshold from validation runs at β = 0.05.
+
+Figures have the rows and columns of the sweep figures. The dotted vertical line marks the training value; the
+dash-dot red line is the pooled-β model with its MSE threshold (trained on all 14 settings) on the same settings.
+The ε = 1 model of OUE, OLH-User, OLH-Server (MGA-A) and HST-Server was scored on its own simulation of the held-out
+runs (`results/fixed_eps_mse_threshold_study/`: same design and seeds, other LDP noise than the pooled model's runs).
+
+{chr(10).join(pending)}
+
+{chr(10).join(blocks)}"""
 
 
 def extension_figures(d, kinds):
@@ -739,7 +891,23 @@ def write_readme(d, ov_in, ov_cross):
             tr_lines.append(f'  - {lab}, {ALABEL[a]}: [bars](transfer/bars_{stem}_{a}.png) · [paired dots](transfer/paired_{stem}_{a}.png)')
     olh = ('OLH_User' in PROTOCOLS['mga-a']) or ('OLH_User' in PROTOCOLS['apa'])
     ref = d[(d.variant == 'No removal') & (d.setting == 'main')]
-    n_main = int((ref.protocol != 'OLH_User').sum())
+    n_main = int(((ref.protocol != 'OLH_User') & ~ref.resim).sum())
+    rs = ref[ref.resim]
+    rs_pairs = [(a, P) for a in PROTOCOLS for P in PROTOCOLS[a] if ((rs.attack == a) & (rs.protocol == P)).any()]
+    main_pairs = ', '.join(f'{PLABEL[P]} ({" and ".join(ALABEL[a] for a in PROTOCOLS if P in PROTOCOLS[a] and (a, P) not in rs_pairs)})'
+                           for P in ALL_PROTOCOLS['mga-a'] if P != 'OLH_User'
+                           and any(P in PROTOCOLS[a] and (a, P) not in rs_pairs for a in PROTOCOLS))
+    resim_text = (f'''
+**Re-simulated pairs.** {", ".join(f"{PLABEL[P]} under {ALABEL[a]}" for a, P in rs_pairs)} come from a later run
+pair, `results/hst_user_olh_server_apa_threshold_study/` and `results/hst_user_olh_server_apa_mse_threshold_study/`
+(`scripts/run_cross_section_study.sh resim`; {len(rs)} held-out runs). Every training, validation and held-out run of
+the same design and seeds was simulated again with the restructured simulator (`attacker_detector/frequency_oracles/`;
+attack `apa` = the count-matching attack, S-APA on OLH-Server), and the fixed-β and pooled-β models were trained
+again on those runs with the same settings. Diffstats and FIAD were flagged on its own held-out runs. In every table
+and figure of the main sweeps these pairs show the new run; the earlier rows of
+`results/mse_threshold_scaling_study/` for them are not used. The higher-β section below still scores the earlier
+pooled model of these pairs.
+''' if rs_pairs else '')
     n_olh = int((ref.protocol == 'OLH_User').sum())
     protos = ', '.join(PLABEL[P] for P in ALL_PROTOCOLS['mga-a'] if any(P in PROTOCOLS[a] for a in PROTOCOLS))
     olh_text = (f'''
@@ -763,10 +931,10 @@ Protocols {protos}; attacks MGA-A and APA (HST-Server under MGA-A only); dataset
 per run; 42 held-out runs per attack and protocol (14 per dataset). Built with
 `python scripts/plots/make_mse_study_figures.py results/mse_threshold_scaling_study`.
 
-Source: `results/mse_threshold_scaling_study/` for OUE, HST-User, OLH-Server, HST-Server ({n_main} held-out runs).
+Source: `results/mse_threshold_scaling_study/` for {main_pairs} ({n_main} held-out runs).
 No model was trained for it: the checkpoints are those of the threshold and scaling study, four unscaled features (block_projection,
 block_overlap, one_deviation, excess_share), one z-score fitted on the training rows.
-{olh_text}
+{resim_text}{olh_text}
 
 ## Versions
 
@@ -843,6 +1011,7 @@ Mean of the three test datasets, each the overall of its 14 held-out runs. CSV: 
 ### Transfer: in-distribution → cross-dataset
 
 {transfer_table(ov_in, ov_cross)}
+{cross_section_section(d)}
 {extension_section(d)}'''
     with open(os.path.join(OUT, 'README.md'), 'w', encoding='utf-8') as fh:
         fh.write(text)
