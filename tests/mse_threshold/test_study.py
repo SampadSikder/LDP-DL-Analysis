@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import torch
 
+from attacker_detector import cross_section_high_eps_study as xh
 from attacker_detector import mse_threshold_study as ms
 from attacker_detector import mse_threshold_table as mt
 from attacker_detector import reference_beta as refbeta
@@ -201,6 +202,38 @@ class MseStudyPipeline(unittest.TestCase):
         self.assertEqual(set(df[df.model == 'fixed_eps_4f_unscaled'].threshold_rule),
                          {'fixed_p0.5', 'f1', 'utility', 'utility_all_beta', 'mse_all_beta', 'igr_all_beta'})
         self.assertEqual(set(df[df.model == 'fixed_eps_4f_unscaled'].epsilon), {0.5, 1.0})     # tested at every epsilon
+
+    def test_cross_section_models_scored_on_another_run_directory(self):
+        # the MSE run as its own held-out study: the rows must equal the ones it scored itself
+        run = os.path.join(self.res, 'xsec_high_eps')
+        base_args = ['--run-dir', run]
+        rc = xh.main(['init', '--results', self.res, '--heldout', self.run_dir, '--sources', self.run_dir,
+                      '--variants', 'fixed_eps__four_features_unscaled', 'fixed_beta__four_features_unscaled'] + base_args)
+        rc |= xh.main(['score'] + base_args)
+        rc |= xh.main(['table'] + base_args)
+        self.assertEqual(rc, 0)
+        with self.assertRaises(SystemExit):
+            xh.main(['init', '--results', self.res, '--heldout', self.run_dir, '--sources', self.run_dir] + base_args)
+        got = pd.read_csv(os.path.join(run, 'scores', 'mse_run', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False,
+                          na_values=['nan'])
+        self.assertEqual(set(got.source), {'mse_run'})
+        self.assertEqual(set(got.model), {'no_defense', 'oracle', 'diffstats', 'fixed_eps_4f_unscaled', 'fixed_beta_4f_unscaled'})
+        want = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False,
+                           na_values=['nan'])
+        key = ['seed', 'kind', 'model', 'threshold_rule']
+        want = want[want.model.isin(set(got.model))].sort_values(key).reset_index(drop=True)
+        got = got.sort_values(key).reset_index(drop=True)
+        num = ['flagged', 'TP', 'FP', 'precision', 'recall', 'f1', 'igr', 'mse_target']
+        self.assertEqual(got[key].values.tolist(), want[key].values.tolist())
+        for c in num:                       # '' (every user flagged, no estimate) reads as nan on both sides
+            np.testing.assert_allclose(pd.to_numeric(got[c], errors='coerce'), pd.to_numeric(want[c], errors='coerce'),
+                                       rtol=1e-12, err_msg=c)
+        # a held-out run the source trained on is refused
+        src = ms.source_cfg(ms.load_cfg(self.run_dir))
+        used = [r for r in st.plan(src) if r['role'] != 'heldout_test']
+        xh._check_no_overlap([r for r in st.plan(src) if r['role'] == 'heldout_test'], used)
+        with self.assertRaises(RuntimeError):
+            xh._check_no_overlap(used[:1], used)
 
     def test_scores_and_tables(self):
         df = pd.read_csv(os.path.join(self.run_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
