@@ -51,7 +51,9 @@
 #      ROOTS (default "oat_v3_n500k oat_apa_n500k"; also olh_user_mga-a, olh_user_apa), PROTOCOLS ("ROOT=P1,P2 ..."
 #      limits a root to some of its protocols), TRAINED_VARIANTS (default: all), NO_REUSED_MODELS=1 (no earlier
 #      checkpoint is looked for; every model is trained here), BASELINES (default "diffstats"; "diffstats fiad" adds
-#      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), FIAD_SPLITS (fiad), SKIP_TESTS=1.
+#      FIAD on the held-out runs, slow), RUN_NAME, RESUME, VARIANTS (extend), SKIP_TESTS=1.
+#      fiad stage: FIAD_SPLITS (only these r'), FIAD_METHODS (default "fiad diffstats"), FIAD_ONLY_MISSING=1 (skip runs
+#      whose stored run already has the methods), FIAD_DIR (folder of the run directory, default baseline_runs).
 #      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -168,8 +170,9 @@ stage_table () { study table 2>&1 | tee "$RUN_DIR/logs/table.log"; return "${PIP
 
 stage_fiad () {
   say "fiad: held-out runs simulated again for FIAD, $SHARDS shards x $PROC threads (logs: $RUN_DIR/logs/baselines_shard*.log)"
-  shards baselines "$SHARDS" cpu --processors "$PROC" --methods fiad diffstats ${FIAD_SPLITS:+--splits $FIAD_SPLITS}; local rc=$?
-  say "fiad: $(find "$RUN_DIR/baseline_runs" -mindepth 3 -name '*.csv' 2>/dev/null | wc -l) runs stored"
+  shards baselines "$SHARDS" cpu --processors "$PROC" --methods ${FIAD_METHODS:-fiad diffstats} ${FIAD_SPLITS:+--splits $FIAD_SPLITS} \
+    ${FIAD_ONLY_MISSING:+--only-missing} ${FIAD_DIR:+--baseline-dir $FIAD_DIR}; local rc=$?
+  say "fiad: $(find "$RUN_DIR/${FIAD_DIR:-baseline_runs}" -mindepth 3 -name '*.csv' 2>/dev/null | wc -l) runs stored"
   (( rc )) && say "fiad: some runs failed; run the stage again (RESUME=$RUN_DIR), finished runs are skipped"
   return $rc
 }

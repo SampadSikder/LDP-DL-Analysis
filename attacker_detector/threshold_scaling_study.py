@@ -594,8 +594,8 @@ def simulate_runs(cfg, runs, args):
     return 1 if failed else 0
 
 
-def baseline_path(cfg, run):
-    return os.path.join(cfg['run_dir'], 'baseline_runs', run['root'], cell(run['dataset_type'], run['protocol']),
+def baseline_path(cfg, run, folder='baseline_runs'):
+    return os.path.join(cfg['run_dir'], folder, run['root'], cell(run['dataset_type'], run['protocol']),
                         igr.run_tag(run) + '.csv')
 
 
@@ -628,18 +628,29 @@ def baseline_run(run, methods, processors=4):
             for name, mask, secs in masks]
 
 
+def baseline_targets(cfg, heldout, methods, splits=None, only_missing=False):
+    """The held-out runs a baselines call simulates again: those with r' in `splits` (all if empty); with
+    only_missing, not the runs whose stored run already carries every requested method (flagged at simulation
+    time: heldout_baselines), so a detector limited to part of the design can be completed without redoing that part."""
+    runs = [r for r in heldout if not splits or int(r['splits']) in splits]
+    if only_missing:
+        runs = [r for r in runs if not set(methods) <= set(heldout_baselines(cfg, r))]
+    return runs
+
+
 def cmd_baselines(args):
     """Baselines on new simulations of the held-out runs -> <run directory>/baseline_runs/ (one file per run;
     a run whose file has every requested method is skipped)."""
     cfg = load_cfg(args.run_dir)
     methods = list(dict.fromkeys(args.methods or ['fiad']))
-    runs = [r for r in plan(cfg) if r['role'] == 'heldout_test'
-            and (not args.splits or int(r['splits']) in args.splits)]
+    runs = baseline_targets(cfg, [r for r in plan(cfg) if r['role'] == 'heldout_test'], methods, args.splits,
+                            getattr(args, 'only_missing', False))
+    folder = getattr(args, 'baseline_dir', None) or 'baseline_runs'
     mine = runs[args.shard::args.num_shards]
     say(f"baselines shard {args.shard}/{args.num_shards}: {', '.join(methods)} on {len(mine)} of {len(runs)} held-out runs")
     failed = 0
     for i, run in enumerate(mine, 1):
-        path = baseline_path(cfg, run)
+        path = baseline_path(cfg, run, folder)
         desc = f"[{i}/{len(mine)}] {run['root']} {cell(run['dataset_type'], run['protocol'])} {igr.run_tag(run)}"
         if os.path.exists(path) and set(methods) <= set(pd.read_csv(path, keep_default_na=False).model):
             say(f'{desc}  (done)')
@@ -1078,6 +1089,11 @@ def main(argv=None):
                     help='baselines: detectors to run on new simulations of the held-out runs (default: fiad)')
     ap.add_argument('--splits', nargs='+', type=int,
                     help="baselines: only the held-out runs with these r' (default: all)")
+    ap.add_argument('--only-missing', action='store_true',
+                    help='baselines: skip the held-out runs whose stored run already carries every requested method')
+    ap.add_argument('--baseline-dir', default='baseline_runs',
+                    help='baselines: folder of the run directory the per-run files go to (default baseline_runs; '
+                         'another name keeps an earlier set of files untouched)')
     ap.add_argument('--shard', type=int, default=0)
     ap.add_argument('--num-shards', type=int, default=1)
     ap.add_argument('--processors', type=int, default=4)

@@ -372,5 +372,38 @@ class StudyPipeline(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(side, f)), f)
 
 
+class BaselineTargets(unittest.TestCase):
+    """Which held-out runs a later baselines call simulates again."""
+
+    def setUp(self):
+        self.held = [{'role': 'heldout_test', 'epsilon': e, 'attacker_ratio': b, 'splits': s}
+                     for e, b, s in ((1.0, 0.05, 4), (2.0, 0.05, 4), (1.0, 0.1, 4), (1.0, 0.05, 8))]
+        # FIAD stored with the runs at beta 0.05, r' 4 only; Diffstats with every run
+        self.cfg = {'heldout_baselines': ['diffstats', 'fiad'],
+                    'baselines_only_at': {'fiad': {'attacker_ratio': 0.05, 'splits': 4}}}
+
+    def test_every_run_by_default(self):
+        self.assertEqual(st.baseline_targets(self.cfg, self.held, ['fiad']), self.held)
+
+    def test_splits_limit_the_runs(self):
+        self.assertEqual(st.baseline_targets(self.cfg, self.held, ['fiad'], splits=[8]), self.held[3:])
+
+    def test_only_missing_skips_runs_that_carry_the_method(self):
+        self.assertEqual(st.baseline_targets(self.cfg, self.held, ['fiad'], only_missing=True), self.held[2:])
+        self.assertEqual(st.baseline_targets(self.cfg, self.held, ['diffstats'], only_missing=True), [])
+        # a run directory whose stored runs carry Diffstats only: FIAD is missing everywhere
+        self.assertEqual(st.baseline_targets({'heldout_baselines': ['diffstats']}, self.held, ['fiad', 'diffstats'],
+                                             only_missing=True), self.held)
+
+    def test_another_folder_keeps_the_earlier_files(self):
+        cfg = {'run_dir': '/x'}
+        run = {'root': 'r', 'dataset_type': 'zipf', 'protocol': 'OUE', 'epsilon': 1.0, 'attacker_ratio': 0.05,
+               'target_set_size': 10, 'splits': 8, 'replicate': 1}
+        a, b = st.baseline_path(cfg, run), st.baseline_path(cfg, run, 'baseline_runs_shuffled')
+        self.assertEqual(os.path.basename(a), os.path.basename(b))
+        self.assertIn(os.sep + 'baseline_runs' + os.sep, a)
+        self.assertIn(os.sep + 'baseline_runs_shuffled' + os.sep, b)
+
+
 if __name__ == '__main__':
     unittest.main()
