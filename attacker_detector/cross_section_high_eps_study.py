@@ -81,6 +81,9 @@ def cmd_init(args):
             problems.append(f'{s}: not a finished MSE threshold study run directory')
             continue
         m = ms.load_cfg(s)
+        if not os.path.exists(os.path.join(m['source_run_dir'], st.MARKER)):
+            say(f"{s}: its models' run directory {m['source_run_dir']} is gone; source skipped")
+            continue
         for root, rc in m['roots'].items():
             try:
                 heldout_root(hcfg, rc['attack'])
@@ -92,6 +95,8 @@ def cmd_init(args):
         sources[os.path.basename(s)] = s
     if problems:
         raise SystemExit('init: nothing was created.\n  ' + '\n  '.join(problems))
+    if not sources:
+        raise SystemExit('init: no usable source')
     cfg = {'study': STUDY, 'created': time.strftime('%F %T'), 'git': st._git(), 'command': ' '.join(sys.argv),
            'results': results, 'heldout_run_dir': os.path.abspath(args.heldout), 'sources': sources,
            'variants': list(args.variants or VARIANTS)}
@@ -126,6 +131,8 @@ def cmd_score(args):
             continue
         try:
             mcfg = ms.load_cfg(cfg['sources'][name])
+            if not os.path.exists(os.path.join(mcfg['source_run_dir'], st.MARKER)):
+                raise RuntimeError(f"the models' run directory {mcfg['source_run_dir']} is gone")
             src = ms.source_cfg(mcfg)
             hroot = heldout_root(hcfg, attack)
             if (name, root, P) not in checked:
@@ -161,7 +168,7 @@ def cmd_score(args):
             pd.DataFrame(rows).to_csv(f'{out}.{os.getpid()}.tmp', index=False)
             os.replace(f'{out}.{os.getpid()}.tmp', out)
             say(f'{name} {root} {st.cell(D, P)}: {len(rows)} rows')
-        except Exception as e:
+        except (Exception, SystemExit) as e:     # SystemExit: a run directory a loader refuses; the shard goes on
             import traceback
             failed += 1
             say(f'{name} {root} {st.cell(D, P)}  FAILED: {e}\n{traceback.format_exc()}')
