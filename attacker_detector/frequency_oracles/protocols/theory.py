@@ -7,6 +7,16 @@ support_probabilities: (p, q), the chance a genuine report supports the user's o
 expected_ones, p_binomial: mean and per-item rate of a genuine user's supported-item count.
 estimator: (A, B) of the unbiased frequency estimate f_v = A * C_v / n - B.
 construct_omega: distribution of a genuine user's supported-item count, Binomial(domain, p_binomial).
+
+Bloom-filter RAPPOR (parameters f, p, q instead of epsilon; see protocols/rappor.py):
+rappor_params: effective rates (p1, p0, delta) of one reported bit after PRR and IRR.
+rappor_bit_count_pmf, rappor_bit_count_moments: number of one bits K of a genuine report whose item activates
+    a distinct Bloom positions, K = Binomial(a, p1) + Binomial(B - a, p0).
+rappor_bit_count_mixture: the same over a prior on a (within-item hash collisions), with total variance.
+rappor_item_support_probability: chance that a genuine report contains every Bloom position of another item.
+rappor_pair_moment: E[(Y_i - p0)(Y_j - p0)] of a genuine report for two distinct positions, delta^2 b_i b_j.
+rappor_budget_pair_moment: the same moment for a report with K one bits placed uniformly at random.
+rappor_retention_variance: variance of a product kept with probability pi and reweighted by 1 / pi.
 """
 
 import math
@@ -35,6 +45,12 @@ class HSTParams(NamedTuple):
     c: float          # magnitude of a report, y = +-c
     p_keep: float     # the sign of s_i(v) is kept
     p_support: float 
+
+
+class RapporParams(NamedTuple):
+    p1: float         # a bit that is set in the Bloom filter is reported as 1
+    p0: float         # a bit that is not set in the Bloom filter is reported as 1
+    delta: float      # p1 - p0
 
 
 def protocol_family(protocol: str) -> str:
@@ -116,3 +132,97 @@ def construct_omega(epsilon: float, domain: int, perturb_method: str, *, g: int 
     pdf = binom.pmf(k, domain, p_bin)
     pdf /= pdf.sum()
     return pdf
+
+
+def rappor_params(f: float, p: float, q: float) -> RapporParams:
+    """Effective rates of one reported bit of Bloom-filter RAPPOR.
+
+    PRR keeps a Bloom bit with probability 1 - f and replaces it with 1 or 0 with probability f / 2 each; IRR
+    then reports 1 with probability q for a permanent 1 and p for a permanent 0:
+        p1 = (1 - f/2) q + (f/2) p        p0 = (f/2) q + (1 - f/2) p
+    p and q here are the IRR parameters, not the (p, q) of support_probabilities.
+    """
+    for name, value in (('f', f), ('p', p), ('q', q)):
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(f"RAPPOR parameter {name} must lie in [0, 1], got {value}")
+    p1 = (1 - f / 2) * q + (f / 2) * p
+    p0 = (f / 2) * q + (1 - f / 2) * p
+    return RapporParams(p1=p1, p0=p0, delta=p1 - p0)
+
+
+def rappor_bit_count_pmf(bloom_bits: int, activated: int, p1: float, p0: float) -> np.ndarray:
+    """PMF of K = Binomial(activated, p1) + Binomial(bloom_bits - activated, p0) for k = 0 .. bloom_bits
+    (convolution of the two independent binomials)."""
+    if not 0 <= activated <= bloom_bits:
+        raise ValueError(f"activated positions must lie in [0, {bloom_bits}], got {activated}")
+    on = binom.pmf(np.arange(activated + 1), activated, p1)
+    off = binom.pmf(np.arange(bloom_bits - activated + 1), bloom_bits - activated, p0)
+    pmf = np.convolve(on, off)
+    return pmf / pmf.sum()
+
+
+def rappor_bit_count_moments(bloom_bits: int, activated, p1: float, p0: float):
+    """(mean, variance) of K given the number of distinct activated positions (scalar or array)."""
+    a = np.asarray(activated, dtype=np.float64)
+    mean = a * p1 + (bloom_bits - a) * p0
+    var = a * p1 * (1 - p1) + (bloom_bits - a) * p0 * (1 - p0)
+    return mean, var
+
+
+def rappor_bit_count_mixture(bloom_bits: int, activated, weights, p1: float, p0: float):
+    """(pmf, mean, variance) of K when the number of distinct activated positions follows a prior.
+
+    activated: values of a; weights: their probabilities (normalised here). The variance is the within-component
+    part sum_a w_a var_a plus the between-component part sum_a w_a (mean_a - mean)^2.
+    """
+    a = np.asarray(activated, dtype=np.int64).ravel()
+    w = np.asarray(weights, dtype=np.float64).ravel()
+    if a.shape != w.shape or w.sum() <= 0 or (w < 0).any():
+        raise ValueError("activated and weights need the same shape and non-negative weights with a positive sum")
+    values = np.unique(a)
+    w_values = np.array([w[a == v].sum() for v in values]) / w.sum()
+    pmf = np.zeros(bloom_bits + 1)
+    for v, wv in zip(values, w_values):
+        pmf += wv * rappor_bit_count_pmf(bloom_bits, int(v), p1, p0)
+    means, variances = rappor_bit_count_moments(bloom_bits, values, p1, p0)
+    mean = float((w_values * means).sum())
+    var = float((w_values * variances).sum() + (w_values * (means - mean) ** 2).sum())
+    return pmf, mean, var
+
+
+def rappor_item_support_probability(candidate_activated, shared, p1: float, p0: float):
+    """P(every Bloom position of candidate item y is reported | genuine item x, same cohort)
+    = p1^t * p0^(a_y - t), with a_y distinct positions of y of which t are shared with x."""
+    a = np.asarray(candidate_activated, dtype=np.float64)
+    t = np.asarray(shared, dtype=np.float64)
+    return p1 ** t * p0 ** (a - t)
+
+
+def rappor_pair_moment(bit_i, bit_j, delta: float):
+    """E[(Y_i - p0)(Y_j - p0) | Bloom bits b_i, b_j] for two distinct positions of a genuine report.
+
+    E[Y_i | b_i] = p0 + delta b_i and positions are randomized independently, so the moment is
+    delta^2 b_i b_j: zero unless the item activates both positions.
+    """
+    return delta ** 2 * np.asarray(bit_i, dtype=np.float64) * np.asarray(bit_j, dtype=np.float64)
+
+
+def rappor_budget_pair_moment(ones, bloom_bits: int, p0: float):
+    """E[(Y_i - p0)(Y_j - p0) | K] for distinct positions when the K one bits are placed uniformly at random
+    without replacement among bloom_bits positions:
+
+        K (K - 1) / (B (B - 1)) - 2 p0 K / B + p0^2
+
+    It is also the exact average of (Y_i - p0)(Y_j - p0) over the ordered pairs i != j of ANY report with K
+    one bits, because that average depends on the report through K only.
+    """
+    k = np.asarray(ones, dtype=np.float64)
+    return k * (k - 1) / (bloom_bits * (bloom_bits - 1)) - 2 * p0 * k / bloom_bits + p0 ** 2
+
+
+def rappor_retention_variance(second_moment, mean, pi: float):
+    """Var(D W / pi) for D ~ Bernoulli(pi) independent of W: E[W^2] / pi - E[W]^2.
+    With E[W] = 0 the variance is 1 / pi times that of W (1.333 at pi = 0.75, 2 at pi = 0.5)."""
+    if not 0.0 < pi <= 1.0:
+        raise ValueError(f"retention probability must lie in (0, 1], got {pi}")
+    return np.asarray(second_moment, dtype=np.float64) / pi - np.asarray(mean, dtype=np.float64) ** 2

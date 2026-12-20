@@ -6,7 +6,7 @@
 #
 #   bash scripts/run_mse_study_missing.sh olh_user        # needed
 #   bash scripts/run_mse_study_missing.sh fiad_r8         # needed
-#   bash scripts/run_mse_study_missing.sh high_beta       # needed if results/high_beta_sweep.tar.gz does not exist yet
+#   bash scripts/run_mse_study_missing.sh high_beta       # needed (OLH-User is simulated there but not scored yet)
 #   bash scripts/run_mse_study_missing.sh high_eps_fiad   # optional
 #   bash scripts/run_mse_study_missing.sh exact_fiad      # optional, long
 #
@@ -23,7 +23,9 @@
 #                  folder of its own; the earlier files stay as they are.
 #                  -> results/threshold_and_scaling_study_baseline_runs_shuffled.tar.gz
 #   high_beta      The higher-beta sweep (scripts/run_high_beta_study.sh; about 35 h at SHARDS=8 because of FIAD).
-#                  If results/high_beta_sweep.tar.gz is already there, nothing runs: copy that file.
+#                  Finished runs and cells are skipped: OLH-User, whose held-out runs were simulated before its
+#                  models existed, is only scored (GPU, short; needs results/olh_user_mse_threshold_study of olh_user).
+#                  -> results/high_beta_sweep.tar.gz
 #   high_eps_fiad  FIAD on the beta and r' sweeps of the higher-epsilon design (it was flagged on the epsilon sweep
 #                  only): the 216 held-out runs whose stored run does not carry FIAD, CPU.
 #                  -> results/eps_1_2_4_6_threshold_study_baseline_runs.tar.gz
@@ -67,17 +69,25 @@ for p in "$@"; do
       bash scripts/run_cross_section_high_eps.sh || { say "olh_user: some cells failed at epsilon 1, 2, 4, 6; see the logs"; exit 1; }
       say "olh_user: done -- copy $M.tar.gz and results/cross_section_high_eps.tar.gz" ;;
     fiad_r8)
-      T=results/threshold_and_scaling_study
-      [[ -f $T/study_config.json ]] || { say "fiad_r8: $T is not on this machine"; exit 1; }
+      # the main run: MAIN_RUN, else results/threshold_and_scaling_study, else its timestamped name of the server
+      T=${MAIN_RUN:-}
+      if [[ -z $T ]]; then
+        for c in results/threshold_and_scaling_study results/threshold_and_scaling_study_20*; do
+          [[ -f $c/study_config.json ]] && { T=$c; break; }
+        done
+      fi
+      [[ -n $T && -f $T/study_config.json ]] || { say "fiad_r8: main run not found (results/threshold_and_scaling_study*); give MAIN_RUN=<run directory>"; exit 1; }
+      say "fiad_r8: main run $T"
       RESUME=$T FIAD_SPLITS=8 FIAD_METHODS=fiad FIAD_DIR=baseline_runs_shuffled \
         bash scripts/run_threshold_scaling_study.sh fiad || { say "fiad_r8: some runs failed; run this part again"; exit 1; }
-      pack results/threshold_and_scaling_study_baseline_runs_shuffled.tar.gz threshold_and_scaling_study/baseline_runs_shuffled ;;
-    high_beta)
-      if [[ -f results/high_beta_sweep.tar.gz ]]; then
-        say "high_beta: results/high_beta_sweep.tar.gz is already there -- copy it: scp <server>:$(pwd)/results/high_beta_sweep.tar.gz results/"
-      else
-        bash scripts/run_high_beta_study.sh || exit 1
-      fi ;;
+      # packed under the name the figures read (results/threshold_and_scaling_study/), whatever the name here
+      out=results/threshold_and_scaling_study_baseline_runs_shuffled.tar.gz
+      tar czf "$out.tmp" -C "$T" --transform 's,^,threshold_and_scaling_study/,' baseline_runs_shuffled && mv "$out.tmp" "$out" \
+        || { say "fiad_r8: pack failed"; exit 1; }
+      say "pack: $out ($(du -h "$out" | cut -f1)) -- on your machine: scp <server>:$(pwd)/$out results/ && tar xzf $out -C results" ;;
+    high_beta)   # finished runs and cells are skipped: a sweep simulated before a root's models existed is only scored
+      bash scripts/run_high_beta_study.sh || { say "high_beta: the sweep did not finish; run this part again"; exit 1; }
+      say "high_beta: done -- copy results/high_beta_sweep.tar.gz" ;;
     high_eps_fiad)
       T=results/eps_1_2_4_6_threshold_study
       [[ -f $T/study_config.json ]] || { say "high_eps_fiad: $T is not on this machine"; exit 1; }

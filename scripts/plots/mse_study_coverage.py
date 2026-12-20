@@ -75,6 +75,9 @@ REASON = {
     '': '',
     'unsupported': 'the generator has no APA for HST-Server (it always produces MGA-A reports)',
     'high_beta_not_here': 'results/high_beta_sweep is not on this machine (the sweep ran, or has to run, on the lab server)',
+    'high_beta_not_scored': ('results/high_beta_sweep holds no scored run of this pair: its held-out runs were simulated before '
+                             'the models were there (the sweep scores a root once its MSE run is finished); running the '
+                             'sweep again scores them without simulating again'),
     'repeats_main_sweeps': ('β and r′ sweeps at ε = 1 of the higher-ε held-out runs repeat the main sweeps (same settings and '
                             'seeds); only the ε sweep of this category is drawn'),
     'olh_user_models_gone': ('the OLH-User fixed-β and pooled-β checkpoints (results/olh_user_threshold_study) are no longer on the '
@@ -91,7 +94,7 @@ REASON = {
     'no_scored_run': 'no scored run found in any run directory on this machine',
     'metric_not_stored': 'the metric is not stored for this run',
 }
-CMD = {'high_beta_not_here': LAUNCH['high_beta'], 'olh_user_models_gone': LAUNCH['olh_user'], 'no_figure_olh_user': LAUNCH['olh_user'],
+CMD = {'high_beta_not_here': LAUNCH['high_beta'], 'high_beta_not_scored': LAUNCH['high_beta'],'olh_user_models_gone': LAUNCH['olh_user'], 'no_figure_olh_user': LAUNCH['olh_user'],
        'fiad_eps_sweep_only': LAUNCH['high_eps_fiad'], 'fiad_separate_simulation': LAUNCH['exact_fiad'],
        'model_separate_simulation': LAUNCH['exact_fiad']}
 
@@ -103,7 +106,7 @@ def _explain(cat, attack, protocol, method, status, cfg, primary_missing):
     if status == U:
         return 'unsupported'
     if cat.startswith('high_beta'):
-        return 'high_beta_not_here'
+        return 'high_beta_not_scored' if os.path.isdir(D.HIGH_BETA_RUN) else 'high_beta_not_here'
     if status == X and not _plotted(cat, cfg):
         return 'repeats_main_sweeps'
     if protocol == 'OLH_User' and cat in ('fixed_beta_high_eps', 'fixed_eps_high_eps'):
