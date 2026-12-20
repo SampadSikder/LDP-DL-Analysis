@@ -279,7 +279,7 @@ def sample_development_rows(opt_f, val_f, train_samples, val_size, seed):
     columns, 'run', 'y' (1 = attacker) and 'idx' (the user's row in its own feature array).
     Every config supplies the same number of attackers and of genuine users (the budget split as
     evenly as integers allow). Returns (optimization idx, validation idx, per-config records).
-    build_split and attacker_detector/threshold_scaling_study.py share this, so both draw rows the
+    build_split and attacker_detector/frequency_oracles/studies/threshold_scaling/study.py share this, so both draw rows the
     same way from the same seed."""
     configs = sorted(map(tuple, opt_f[_KEY].drop_duplicates().to_numpy().tolist()))
     val_configs = sorted(map(tuple, val_f[_KEY].drop_duplicates().to_numpy().tolist()))

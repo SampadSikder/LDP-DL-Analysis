@@ -1,4 +1,4 @@
-"""Threshold and scaling study (attacker_detector/threshold_scaling_study.py): a miniature of the whole
+"""Threshold and scaling study (attacker_detector/frequency_oracles/studies/threshold_scaling/study.py): a miniature of the whole
 pipeline on tiny simulated runs, with stand-in "reused" checkpoints.
 
     python -m unittest discover -s tests/threshold_scaling -t .
@@ -14,10 +14,10 @@ import numpy as np
 import pandas as pd
 import torch
 
-from attacker_detector import igr
+from attacker_detector.frequency_oracles.analysis import igr as igr
 from attacker_detector import reference_beta as refbeta
-from attacker_detector import threshold_scaling_study as st
-from attacker_detector import threshold_scaling_table as tb
+from attacker_detector.frequency_oracles.studies.threshold_scaling import study as st
+from attacker_detector.frequency_oracles.studies.threshold_scaling import table as tb
 
 N, ROOT_NAME, P = 3000, 'mini', 'OUE'
 FIRST = list(st.TRAINED)[:3]                    # what the run directory starts with

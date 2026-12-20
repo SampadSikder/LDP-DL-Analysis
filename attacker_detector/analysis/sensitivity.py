@@ -168,7 +168,7 @@ def sensitivity_table_from_counts(
     oat_defaults: Optional[dict] = None,
 ) -> pd.DataFrame:
     """Sensitivity table for detectors scored one LDP run at a time (FIAD,
-    Diffstats -- attacker_detector/baselines.py).
+    Diffstats -- attacker_detector/frequency_oracles/baselines/runner.py).
 
     Args:
         run_config:   (R, >= 7) str array, one row per run, in config.npy's

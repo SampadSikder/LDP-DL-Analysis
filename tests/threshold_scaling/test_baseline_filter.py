@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-from attacker_detector import threshold_scaling_study as st
+from attacker_detector.frequency_oracles.studies.threshold_scaling import study as st
 
 HERE = os.path.join(st.ROOT, 'scripts', 'threshold_scaling_study')
 

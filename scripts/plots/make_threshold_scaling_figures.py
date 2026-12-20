@@ -1,4 +1,4 @@
-"""Figures of the threshold and scaling study (attacker_detector/threshold_scaling_study.py), made locally
+"""Figures of the threshold and scaling study (attacker_detector/frequency_oracles/studies/threshold_scaling/study.py), made locally
 from an unpacked run directory.
 
     python scripts/plots/make_threshold_scaling_figures.py results/threshold_and_scaling_study
@@ -43,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import style  # noqa: E402
-from attacker_detector.threshold_scaling_table import VARIANTS  # noqa: E402
+from attacker_detector.frequency_oracles.studies.threshold_scaling.table import VARIANTS  # noqa: E402
 
 IGR_LIM = 3.0
 PARS = [('epsilon', r'privacy budget $\varepsilon$'), ('test_beta', r'test fake-user share $\beta$'),

@@ -1,4 +1,4 @@
-"""Figures, tables and README of the feature analysis (attacker_detector/feature_analysis.py), made locally from an
+"""Figures, tables and README of the feature analysis (attacker_detector/frequency_oracles/studies/feature_analysis/study.py), made locally from an
 unpacked run directory:
 
     python scripts/plots/make_feature_analysis_figures.py results/feature_analysis [output directory] [--extra]
@@ -30,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 sys.path.insert(0, ROOT)
 import style  # noqa: E402
-from attacker_detector import feature_analysis as fa  # noqa: E402
+from attacker_detector.frequency_oracles.studies.feature_analysis import study as fa  # noqa: E402
 
 OUT = os.path.join(ROOT, 'results', 'figures', 'frequency_oracle', 'feature_analysis')
 CURRENT4 = ['one_deviation', 'excess_share', 'block_projection', 'block_overlap']
@@ -341,8 +341,8 @@ def readme_extra(run_dir, cfg, T, notes, out):
     w = L.append
     w('# Feature analysis: from the sixteen initial features to the current four\n')
     w(f'Source: `{os.path.relpath(run_dir, ROOT)}/`. Built with `python scripts/plots/make_feature_analysis_figures.py '
-      f'{os.path.relpath(run_dir, ROOT)}`. Method: `attacker_detector/feature_analysis.py`; server launcher '
-      '`scripts/run_feature_analysis.sh`.\n')
+      f'{os.path.relpath(run_dir, ROOT)}`. Method: `attacker_detector/frequency_oracles/studies/feature_analysis/study.py`; server launcher '
+      '`scripts/frequency_oracles/run_feature_analysis.sh`.\n')
     w('## What was run\n')
     att = ', '.join(f'{ALABEL[a]} ({", ".join(PLABEL[P] for P in cfg["protocols"][a])})' for a in cfg['attacks'])
     w(f'- **Runs.** Per attack, protocol and dataset ({", ".join(cfg["datasets"])}): one training run and one held-out '
@@ -709,7 +709,7 @@ def readme(run_dir, cfg, T, notes, out):
     rel = os.path.relpath(run_dir, ROOT)
     w('# Feature analysis: from the feature candidates to the four features\n')
     w(f'Source: `{rel}/`. Built with `python scripts/plots/make_feature_analysis_figures.py {rel}`. Method: '
-      '`attacker_detector/feature_analysis.py`; server launcher `scripts/run_feature_analysis.sh`.\n')
+      '`attacker_detector/frequency_oracles/studies/feature_analysis/study.py`; server launcher `scripts/frequency_oracles/run_feature_analysis.sh`.\n')
     story(T, notes, w)
     w('## What was run\n')
     att = ', '.join(f'{ALABEL[a]} ({", ".join(PLABEL[P] for P in cfg["protocols"][a])})' for a in cfg['attacks'])

@@ -1,4 +1,4 @@
-"""MSE threshold study (attacker_detector/mse_threshold_study.py): a miniature of the whole pipeline. The
+"""MSE threshold study (attacker_detector/frequency_oracles/studies/mse_threshold/study.py): a miniature of the whole pipeline. The
 source is a miniature threshold and scaling study (tests/threshold_scaling), built here first.
 
     python -m unittest discover -s tests/mse_threshold -t .
@@ -13,11 +13,11 @@ import numpy as np
 import pandas as pd
 import torch
 
-from attacker_detector import cross_section_high_eps_study as xh
-from attacker_detector import mse_threshold_study as ms
-from attacker_detector import mse_threshold_table as mt
+from attacker_detector.frequency_oracles.studies.cross_section_high_eps import study as xh
+from attacker_detector.frequency_oracles.studies.mse_threshold import study as ms
+from attacker_detector.frequency_oracles.studies.mse_threshold import table as mt
 from attacker_detector import reference_beta as refbeta
-from attacker_detector import threshold_scaling_study as st
+from attacker_detector.frequency_oracles.studies.threshold_scaling import study as st
 from tests.threshold_scaling import test_study as base
 
 N, ROOT_NAME, P = base.N, base.ROOT_NAME, base.P

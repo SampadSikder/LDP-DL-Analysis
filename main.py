@@ -441,7 +441,7 @@ def main():
     args = parse_args()
 
     if args.baseline:
-        from attacker_detector.baselines import run_baselines
+        from attacker_detector.frequency_oracles.baselines.runner import run_baselines
         run_baselines(args)
         return
 

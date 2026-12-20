@@ -1,0 +1,462 @@
+{
+ "design": "oat",
+ "attack": "apa",
+ "feature_set": "rappor",
+ "feature_names": [
+  "block_projection",
+  "block_overlap",
+  "one_deviation",
+  "excess_share"
+ ],
+ "block_candidates": 16,
+ "protocols": [
+  "RAPPOR"
+ ],
+ "datasets": [
+  "zipf",
+  "emoji",
+  "fire"
+ ],
+ "n": 500000,
+ "domain": 256,
+ "sweeps": {
+  "epsilon": [
+   1.0,
+   2.0,
+   4.0
+  ],
+  "attacker_ratio": [
+   0.01,
+   0.05,
+   0.06,
+   0.08,
+   0.1,
+   0.2
+  ],
+  "target_set_size": [
+   10
+  ],
+  "splits": [
+   2,
+   4,
+   6,
+   8
+  ]
+ },
+ "defaults": {
+  "epsilon": 1.0,
+  "attacker_ratio": 0.05,
+  "target_set_size": 10,
+  "splits": 4
+ },
+ "balance_attackers": 17858,
+ "holdout_replicates": 1,
+ "rappor": {
+  "fixed": {
+   "d": 256,
+   "B": 128,
+   "h": 2,
+   "C": 8,
+   "f": 0.5
+  },
+  "default_variant": "F4",
+  "settings": [
+   {
+    "label": "eps1",
+    "epsilon_requested": 1.0,
+    "epsilon_actual": 0.9999999999999996,
+    "max_epsilon": 4.394449154672439,
+    "feasible": true,
+    "reason": "",
+    "d": 256,
+    "B": 128,
+    "h": 2,
+    "C": 8,
+    "f": 0.5,
+    "p": 0.37564699822840386,
+    "q": 0.6243530017715961,
+    "hash_key": 0,
+    "p1": 0.5621765008857981,
+    "p0": 0.43782349911420193,
+    "delta": 0.12435300177159614
+   },
+   {
+    "label": "eps2",
+    "epsilon_requested": 2.0,
+    "epsilon_actual": 2.0000000000000013,
+    "max_epsilon": 4.394449154672439,
+    "feasible": true,
+    "reason": "",
+    "d": 256,
+    "B": 128,
+    "h": 2,
+    "C": 8,
+    "f": 0.5,
+    "p": 0.2550813375962908,
+    "q": 0.7449186624037092,
+    "hash_key": 0,
+    "p1": 0.6224593312018547,
+    "p0": 0.3775406687981454,
+    "delta": 0.2449186624037093
+   },
+   {
+    "label": "eps4",
+    "epsilon_requested": 4.0,
+    "epsilon_actual": 4.000000000000002,
+    "max_epsilon": 4.394449154672439,
+    "feasible": true,
+    "reason": "",
+    "d": 256,
+    "B": 128,
+    "h": 2,
+    "C": 8,
+    "f": 0.5,
+    "p": 0.03788284273999021,
+    "q": 0.9621171572600098,
+    "hash_key": 0,
+    "p1": 0.731058578630005,
+    "p0": 0.2689414213699951,
+    "delta": 0.4621171572600099
+   }
+  ]
+ },
+ "infeasible_epsilons": [
+  {
+   "epsilon": 6.0,
+   "reason": "epsilon 6 needs p0 = 0.182426 below f / 2 = 0.25; with f = 0.5 and h = 2 Bloom-filter RAPPOR reaches at most epsilon = 4.3944"
+  }
+ ],
+ "runs": [
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.01,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 4,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 2,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 6,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 8,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.06,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.08,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.1,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.2,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 2.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "zipf",
+   "protocol": "RAPPOR",
+   "epsilon": 4.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.01,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 4,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 2,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 6,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 8,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.06,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.08,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.1,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.2,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 2.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "emoji",
+   "protocol": "RAPPOR",
+   "epsilon": 4.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.01,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 4,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 2,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 6,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 8,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.06,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.08,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.1,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 1.0,
+   "attacker_ratio": 0.2,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 2.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  },
+  {
+   "dataset_type": "fire",
+   "protocol": "RAPPOR",
+   "epsilon": 4.0,
+   "attacker_ratio": 0.05,
+   "target_set_size": 10,
+   "splits": 4,
+   "train": 1,
+   "holdout": 1
+  }
+ ],
+ "note": "Bloom-filter RAPPOR, higher epsilon: the design of oat_eps_1_2_4_6_apa_n500k with the protocol switched; epsilon 6 is above the bound the fixed f and h reach and is left out (infeasible_epsilons); the beta and r' sweeps stay at epsilon 1"
+}

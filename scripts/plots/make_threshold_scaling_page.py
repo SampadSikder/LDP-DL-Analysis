@@ -820,7 +820,7 @@ def build(run_dir):
     <dt>Results</dt>
     <dd><code>results/{name}/</code> (on the server: <code>results/threshold_and_scaling_study_20261121_050401/</code>). One subfolder per new version under <code>variants/</code>, with checkpoint, scaler, thresholds and split manifest; <code>scores/</code>, <code>logs/</code>, <code>comparison/{{side_by_side,in_dist,cross}}/</code>.</dd>
     <dt>Server command</dt>
-    <dd><code>bash scripts/run_threshold_scaling_study.sh all</code> on GPU 2. Simulation 114 min, training 267 min, thresholds 10 min, scoring 8 min. The added versions: <code>RESUME=&lt;run directory&gt; bash scripts/run_threshold_scaling_study.sh extend simulate train select score table pack</code>. Simulation of 273 more runs 48 min, training 314 min, thresholds 13 min, scoring of every model again 15 min.</dd>
+    <dd><code>bash scripts/frequency_oracles/run_threshold_scaling_study.sh all</code> on GPU 2. Simulation 114 min, training 267 min, thresholds 10 min, scoring 8 min. The added versions: <code>RESUME=&lt;run directory&gt; bash scripts/frequency_oracles/run_threshold_scaling_study.sh extend simulate train select score table pack</code>. Simulation of 273 more runs 48 min, training 314 min, thresholds 13 min, scoring of every model again 15 min.</dd>
     <dt>Local commands</dt>
     <dd><code>python scripts/plots/make_threshold_scaling_figures.py results/{name}</code>, then <code>python scripts/plots/make_threshold_scaling_page.py results/{name}</code>.</dd>
     <dt>Reused checkpoints</dt>

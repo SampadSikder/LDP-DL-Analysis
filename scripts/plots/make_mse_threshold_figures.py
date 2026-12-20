@@ -1,4 +1,4 @@
-"""Figures of the MSE threshold study (attacker_detector/mse_threshold_study.py), made locally from an unpacked
+"""Figures of the MSE threshold study (attacker_detector/frequency_oracles/studies/mse_threshold/study.py), made locally from an unpacked
 run directory.
 
     python scripts/plots/make_mse_threshold_figures.py results/mse_threshold_scaling_study
@@ -51,7 +51,7 @@ import style  # noqa: E402
 from make_threshold_scaling_figures import (BAR_DATASETS, BAR_LIM, BAR_PROTOCOLS, C_DIFF, C_FIAD, C_IN, C_NONE,  # noqa: E402
                                             C_OURS, IGR_LIM, PARS, ST_DIFF, ST_FIAD, ST_NONE, ST_OURS, _line,
                                             fiad_runs, fiad_sweep, overall_value)
-from attacker_detector.mse_threshold_table import SOURCE_IGR, VARIANTS  # noqa: E402
+from attacker_detector.frequency_oracles.studies.mse_threshold.table import SOURCE_IGR, VARIANTS  # noqa: E402
 
 # FIAD was not run on this study's simulations; its rows come from the threshold and scaling study's own
 # re-simulation of the same settings and seeds (other LDP noise), under both attacks

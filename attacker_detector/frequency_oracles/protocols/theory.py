@@ -17,6 +17,10 @@ rappor_item_support_probability: chance that a genuine report contains every Blo
 rappor_pair_moment: E[(Y_i - p0)(Y_j - p0)] of a genuine report for two distinct positions, delta^2 b_i b_j.
 rappor_budget_pair_moment: the same moment for a report with K one bits placed uniformly at random.
 rappor_retention_variance: variance of a product kept with probability pi and reweighted by 1 / pi.
+rappor_epsilon: privacy bound of one report from the native parameters, h * log(p1 (1 - p0) / (p0 (1 - p1))).
+rappor_max_epsilon: largest bound a fixed (f, h) can reach, 2 h log((2 - f) / f) (IRR with p = 0, q = 1).
+rappor_irr_for_epsilon: the symmetric IRR (p, q = 1 - p) that reaches a requested epsilon under fixed (f, h);
+    raises InfeasibleEpsilon above rappor_max_epsilon (probabilities are never clipped, f is never changed).
 """
 
 import math
@@ -51,6 +55,10 @@ class RapporParams(NamedTuple):
     p1: float         # a bit that is set in the Bloom filter is reported as 1
     p0: float         # a bit that is not set in the Bloom filter is reported as 1
     delta: float      # p1 - p0
+
+
+class InfeasibleEpsilon(ValueError):
+    """A requested epsilon lies above what Bloom-filter RAPPOR reaches with the fixed f and h."""
 
 
 def protocol_family(protocol: str) -> str:
@@ -226,3 +234,46 @@ def rappor_retention_variance(second_moment, mean, pi: float):
     if not 0.0 < pi <= 1.0:
         raise ValueError(f"retention probability must lie in (0, 1], got {pi}")
     return np.asarray(second_moment, dtype=np.float64) / pi - np.asarray(mean, dtype=np.float64) ** 2
+
+
+def rappor_epsilon(f: float, p: float, q: float, hashes: int) -> float:
+    """Privacy bound of one Bloom-filter RAPPOR report, from the native parameters only:
+
+        epsilon = h * log( p1 (1 - p0) / (p0 (1 - p1)) )
+
+    Two items differ in at most 2 h Bloom positions (h set for one, h for the other); the likelihood ratio of a
+    reported bit is p1 / p0 where the first item sets the position and (1 - p0) / (1 - p1) where the second does.
+    """
+    p1, p0, _ = rappor_params(f, p, q)
+    if not (0.0 < p0 < 1.0 and 0.0 < p1 < 1.0):
+        return math.inf if p1 != p0 else 0.0
+    return hashes * math.log(p1 * (1 - p0) / (p0 * (1 - p1)))
+
+
+def rappor_max_epsilon(f: float, hashes: int) -> float:
+    """Largest epsilon the fixed (f, h) reaches: the IRR is the identity (p = 0, q = 1), so p0 = f / 2 and
+    p1 = 1 - f / 2, epsilon = 2 h log((2 - f) / f). Infinite without a PRR (f = 0)."""
+    if not 0.0 <= f <= 1.0:
+        raise ValueError(f"RAPPOR parameter f must lie in [0, 1], got {f}")
+    return math.inf if f == 0 else 2 * hashes * math.log((2 - f) / f)
+
+
+def rappor_irr_for_epsilon(epsilon: float, f: float, hashes: int):
+    """(p, q) of the symmetric IRR (q = 1 - p) whose report has privacy bound epsilon under the fixed (f, h):
+
+        p0 = 1 / (1 + exp(epsilon / (2 h)))      p1 = 1 - p0
+        p  = (p0 - f / 2) / (1 - f)              q  = (p1 - f / 2) / (1 - f)
+
+    InfeasibleEpsilon when epsilon is above rappor_max_epsilon(f, h) (p would be negative); nothing is clipped.
+    """
+    if not epsilon > 0:
+        raise ValueError(f"epsilon must be positive, got {epsilon}")
+    if not 0.0 <= f < 1.0:
+        raise ValueError(f"the symmetric IRR needs f in [0, 1), got {f}")
+    p0 = 1.0 / (1.0 + math.exp(epsilon / (2 * hashes)))
+    p1 = 1.0 - p0
+    if p0 < f / 2:
+        raise InfeasibleEpsilon(
+            f"epsilon {epsilon:g} needs p0 = {p0:.6f} below f / 2 = {f / 2:g}; with f = {f:g} and h = {hashes} "
+            f"Bloom-filter RAPPOR reaches at most epsilon = {rappor_max_epsilon(f, hashes):.4f}")
+    return (p0 - f / 2) / (1 - f), (p1 - f / 2) / (1 - f)

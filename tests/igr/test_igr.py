@@ -1,4 +1,4 @@
-"""IGR evaluation (attacker_detector/igr.py, scripts/igr/run_igr.py): small simulated runs, CPU.
+"""IGR evaluation (attacker_detector/frequency_oracles/analysis/igr.py, scripts/frequency_oracles/igr/run_igr.py): small simulated runs, CPU.
 
     python -m unittest discover -s tests/igr -t .
 """
@@ -18,9 +18,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from attacker_detector import igr  # noqa: E402
+from attacker_detector.frequency_oracles.analysis import igr as igr  # noqa: E402
 
-SCRIPT = os.path.join(ROOT, 'scripts', 'igr', 'run_igr.py')
+SCRIPT = os.path.join(ROOT, 'scripts', 'frequency_oracles', 'igr', 'run_igr.py')
 
 
 def _run(protocol, n=1500, eps=1.0, beta=0.1, seed=11, dataset='fire', h_ao=0):

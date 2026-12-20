@@ -5,14 +5,14 @@ threshold_utility.json, chosen on utility recovery instead of detection F1:
 
     minimise  mean over utility-validation runs of IGR(threshold)^2
 
-IGR (attacker_detector/igr.py) = (sum_t f_hat_t - sum_t f_t) / (beta * r) after removing the flagged users of
+IGR (attacker_detector/frequency_oracles/analysis/igr.py) = (sum_t f_hat_t - sum_t f_t) / (beta * r) after removing the flagged users of
 a complete run: 0 = the attack's gain on the targets is gone, < 0 = genuine supporters of the targets were
 removed too. Squaring penalises leftover gain, over-removal and run-to-run noise alike.
 
 Utility-validation runs are new complete runs of the model's eligible configs at its source beta, seeded with
 replicate indices from 2000 (training runs use 0.., held-out runs follow them, validation runs 1000..), on the
 model's source datasets only (a cross-dataset model never sees its test dataset). They are simulated once per
-(data root, protocol, dataset, config) by scripts/igr/run_igr.py uval and stored compactly (UtilityRun): the
+(data root, protocol, dataset, config) by scripts/frequency_oracles/igr/run_igr.py uval and stored compactly (UtilityRun): the
 per-run v3 features, labels and each user's summed report on the run's target items, which is all IGR needs.
 
 Candidates are every distinct score boundary of the pooled utility-validation scores plus flag-none; flag-all
@@ -53,7 +53,7 @@ class UtilityRun:
 
     @classmethod
     def from_rundata(cls, rd):
-        """From attacker_detector.igr.RunData (full support bits)."""
+        """From attacker_detector.frequency_oracles.analysis.igr.RunData (full support bits)."""
         bits = rd.support.bits[:, rd.targets]
         target_sum = rd.support.lo * len(rd.targets) + (rd.support.hi - rd.support.lo) * bits.sum(axis=1)
         return cls(rd.run, rd.feats, rd.labels, target_sum, rd.A, rd.B, rd.f_true[rd.targets].sum())

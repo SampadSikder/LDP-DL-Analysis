@@ -1,4 +1,4 @@
-"""Feature analysis (attacker_detector/feature_analysis.py): plan seeds, stored columns, rollout, permutation
+"""Feature analysis (attacker_detector/frequency_oracles/studies/feature_analysis/study.py): plan seeds, stored columns, rollout, permutation
 importance, and a miniature of the whole pipeline with random checkpoints.
 
     python -m unittest discover -s tests/feature_analysis -t .
@@ -13,10 +13,10 @@ import numpy as np
 import pandas as pd
 import torch
 
-from attacker_detector import feature_analysis as fa
-from attacker_detector import igr
+from attacker_detector.frequency_oracles.studies.feature_analysis import study as fa
+from attacker_detector.frequency_oracles.analysis import igr as igr
 from attacker_detector import reference_beta as refbeta
-from attacker_detector import threshold_scaling_study as st
+from attacker_detector.frequency_oracles.studies.threshold_scaling import study as st
 from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
 
 N = 6000

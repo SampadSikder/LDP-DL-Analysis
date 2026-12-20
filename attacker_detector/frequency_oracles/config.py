@@ -38,6 +38,18 @@ DATASET_CONFIGS_FULL = {
 
 
 
+# Bloom-filter RAPPOR. The mechanism runs on its native parameters; d, B, h, C and f are fixed and the IRR
+# parameters p, q of an experimental epsilon are resolved once by protocols.rappor.settings().
+RAPPOR_FIXED = {'d': 256, 'B': 128, 'h': 2, 'C': 8, 'f': 0.5}
+# the epsilon values of the OUE / OLH / HST studies: main sweep (0.1 to 1.0) and higher-epsilon study (1, 2, 4, 6)
+RAPPOR_EPSILONS = [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 2.0, 4.0, 6.0]
+# the pilot of the mechanism, correction and feature-comparison experiments: fixed by its IRR parameters, not
+# by an epsilon (its privacy bound is about 2.0433 and is never labelled 2.0)
+RAPPOR_PILOT = {'f': 0.5, 'p': 0.25, 'q': 0.75}
+RAPPOR_EPSILON_TOLERANCE = 1e-9      # |achieved - requested| allowed when a setting is resolved
+RAPPOR_VARIANTS = ('F4', 'F5', 'F6', 'F7')      # target-block estimators of the four features; F4 is primary
+RAPPOR_DEFAULT_VARIANT = 'F4'
+
 DATASET_CONFIG_COLUMNS = [
     'target_set_size', 'attacker_ratio', 'protocol',
     'splits', 'epsilon', 'dataset_type'

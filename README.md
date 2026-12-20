@@ -31,24 +31,28 @@ flowchart TD
 
 ## Repository layout
 
-The package is being reorganised into one module per stage of the pipeline. Protocols and dataset generation
-of the frequency oracles have moved; the remaining parts keep their old place for now and will follow
-(models, training and evaluation into a shared module, baselines and studies into `frequency_oracles/`).
+The package is being reorganised into one module per stage of the pipeline. The frequency oracles are in place
+(protocols, generation, baselines, analysis, studies); models, training and evaluation still keep their old
+place and will move into a shared module.
 
 | Path | Contents |
 |---|---|
 | `generate_dataset.py`, `main.py` | Command-line entry points of the frequency oracles: dataset generation, training and evaluation |
 | `attacker_detector/paths.py` | Repository locations (`REPO_ROOT`, `DATASETS_DIR`, `RESULTS_DIR`) |
-| `attacker_detector/frequency_oracles/config.py` | Dataset sizes and domains, default grids and training defaults |
+| `attacker_detector/frequency_oracles/config.py` | Dataset sizes and domains, default grids, training defaults, the fixed Bloom-filter RAPPOR parameters and its ε grid |
 | `attacker_detector/frequency_oracles/dataset.py` | Loading a generated dataset, feature set v3, splits by LDP run |
-| `attacker_detector/frequency_oracles/protocols/` | `theory.py` (every protocol constant and the theoretical genuine report), `oue.py`, `olh.py` (user and server variants), `hst.py` (user and server variants), `common.py` (APA count quotas), `names.py` (protocol labels) |
-| `attacker_detector/frequency_oracles/generation/` | `distributions.py` (item generators), `simulate.py` (one LDP run with or without poisoning), `features.py` (per-user features), `design.py` (run plan and seeds), `cli.py` (the generator behind `generate_dataset.py`), `tools/` (finalize, merge, sample, repair) |
+| `attacker_detector/frequency_oracles/protocols/` | `theory.py` (every protocol constant and the theoretical genuine report), `oue.py`, `olh.py` (user and server variants), `hst.py` (user and server variants), `rappor.py` (Bloom-filter RAPPOR: encoding, PRR, IRR, attacks, ε to native parameters, frequency decoder), `common.py` (APA count quotas), `names.py` (protocol labels) |
+| `attacker_detector/frequency_oracles/generation/` | `distributions.py` (item generators), `simulate.py` (one LDP run with or without poisoning), `features.py` (per-user features), `design.py` (run plan and seeds), `cli.py` (the generator behind `generate_dataset.py`), `tools/` (finalize, merge, sample, repair); Bloom-filter RAPPOR: `rappor_simulate.py` (one run of the training pipeline), `rappor_features.py` (candidate selection and the four features), `rappor_correction.py` (second-moment matrices), `rappor_run.py` (synthetic populations of the validation studies) |
+| `attacker_detector/frequency_oracles/baselines/` | `fiad.py`, `diffstats.py` (published detectors), `runner.py` (both on every run of a dataset) |
+| `attacker_detector/frequency_oracles/analysis/` | `igr.py` (item gain ratio of removal defences, run re-simulation) |
+| `attacker_detector/frequency_oracles/studies/` | Study drivers, one folder per study (see [Studies](#studies)) |
 | `attacker_detector/models/`, `training/`, `analysis/` | MLP, attention and FT-Transformer detectors; training loop; per-setting metrics |
 | `attacker_detector/reference_beta.py`, `utility_threshold.py` | Training at one attacker share with a threshold selected on validation runs |
-| `attacker_detector/FIAD.py`, `DiffStats.py`, `baselines.py`, `igr.py` | Baseline detectors and the item gain ratio |
-| `attacker_detector/*_study.py`, `*_table.py`, `feature_analysis.py` | Study drivers (see [Studies](#studies)) |
 | `attacker_detector/mean_variance/` | Mean / variance benchmark (own README) |
-| `scripts/` | Server launchers, figure builders, `mean_variance/` and `igr/` command lines |
+| `scripts/frequency_oracles/` | Server launchers of the frequency oracles, dataset tools, `igr/` command line |
+| `scripts/mean_variance/` | Command line and server launcher of the mean / variance benchmark |
+| `scripts/plots/` | Figure builders |
+| `scripts/threshold_scaling_study/reference/` | Run designs of the studies, checksums of reused checkpoints |
 | `tests/` | Unit tests, one folder per suite |
 
 `attacker_detector/wsp/` and `scripts/wsp/` are a separate add-on that is not part of the reorganisation; it
@@ -473,7 +477,7 @@ search produces little separation between configs, suspect the feature set befor
 
 ### Baselines: FIAD and Diffstats
 
-`--baseline` scores the FIAD and Diffstats detectors from [MDPA_LDP](https://github.com/Marvin-huoshan/MDPA_LDP) (Li et al., CCS 2025) instead of training a model. The ports are `attacker_detector/FIAD.py` and `attacker_detector/DiffStats.py`.
+`--baseline` scores the FIAD and Diffstats detectors from [MDPA_LDP](https://github.com/Marvin-huoshan/MDPA_LDP) (Li et al., CCS 2025) instead of training a model. The ports are `attacker_detector/frequency_oracles/baselines/fiad.py` and `diffstats.py`; `runner.py` runs them.
 
 Both detectors need a whole run's support matrix, which the dataset does not keep. Baseline mode therefore simulates the runs listed in `design.json` again, with the same generator, attack and n. Each run is seeded like the dataset's held-out replicate, so the users' true items and the target set are the same. Perturbation and attack randomness is fresh.
 
@@ -496,27 +500,62 @@ Each method writes the following files to `-o/<method>/`:
 - `test_results.csv`: the overall row.
 - `baseline_runs.csv`: one row per run, with TP/FP/FN/TN, precision, recall, F1, FPR, FNR and seconds. Rows are appended as each run finishes, and a rerun skips runs already listed.
 
-`scripts/run_baselines.sh` loops this over every protocol and dataset of a data root. `scripts/plots/make_figures_v6.py --baselines measured` draws the results in place of the published curves.
+`scripts/frequency_oracles/run_baselines.sh` loops this over every protocol and dataset of a data root. `scripts/plots/make_figures_v6.py --baselines measured` draws the results in place of the published curves.
 
 ## Studies
 
-Each study has a driver in `attacker_detector/` and a launcher in `scripts/` that runs its stages in order on the
-lab server. Launchers run in the foreground and print their progress; the header of each launcher lists its stages and
-settings.
+Each study has a driver in `attacker_detector/frequency_oracles/studies/<study>/` and a launcher in
+`scripts/frequency_oracles/` that runs its stages in order on the lab server. Launchers run in the foreground and
+print their progress; the header of each launcher lists its stages and settings.
 
-| Study | Driver | Launcher |
+| Study | Driver (`attacker_detector/frequency_oracles/`) | Launcher (`scripts/frequency_oracles/`) |
 |---|---|---|
-| Threshold and scaling (feature scaling, fixed or pooled attacker share, threshold rule) | `threshold_scaling_study.py`, `threshold_scaling_table.py` | `scripts/run_threshold_scaling_study.sh` |
-| MSE threshold (threshold chosen on target-item MSE) | `mse_threshold_study.py`, `mse_threshold_table.py` | `scripts/run_mse_threshold_study.sh` |
-| Higher attacker shares | `high_beta_sweep_study.py` | `scripts/run_high_beta_study.sh` |
-| Higher ε | the two studies above | `scripts/run_high_eps_study.sh` |
-| OLH-User | the two studies above | `scripts/run_olh_user_study.sh` |
-| Feature analysis (from the initial features to the four of `v3`) | `feature_analysis.py` | `scripts/run_feature_analysis.sh` |
-| Training at one attacker share | `reference_beta.py`, `utility_threshold.py` | `scripts/run_beta_fixed.sh` |
-| Item gain ratio of removal defences | `igr.py`, `scripts/igr/run_igr.py` | `scripts/igr/run_igr_server.sh` (see `scripts/igr/README.md`) |
-| Baselines on every protocol and dataset | `baselines.py` | `scripts/run_baselines.sh` |
+| Threshold and scaling (feature scaling, fixed or pooled attacker share, threshold rule) | `studies/threshold_scaling/study.py`, `table.py` | `run_threshold_scaling_study.sh` |
+| MSE threshold (threshold chosen on target-item MSE) | `studies/mse_threshold/study.py`, `table.py` | `run_mse_threshold_study.sh` |
+| Higher attacker shares | `studies/high_beta_sweep/study.py` | `run_high_beta_study.sh` |
+| Higher ε | the first two studies | `run_high_eps_study.sh` |
+| OLH-User | the first two studies | `run_olh_user_study.sh` |
+| Cross-sections (one ε, one attacker share) | the first two studies, `studies/cross_section_high_eps/study.py` | `run_cross_section_study.sh`, `run_cross_section_high_eps.sh` |
+| Missing parts of the MSE study | the studies above | `run_mse_study_missing.sh` |
+| Feature analysis (from the initial features to the four of `v3`) | `studies/feature_analysis/study.py` | `run_feature_analysis.sh` |
+| Training at one attacker share | `attacker_detector/reference_beta.py`, `utility_threshold.py` | `run_beta_fixed.sh` |
+| Item gain ratio of removal defences | `analysis/igr.py`, `scripts/frequency_oracles/igr/run_igr.py` | `igr/run_igr_server.sh` (see `scripts/frequency_oracles/igr/README.md`) |
+| Baselines on every protocol and dataset | `baselines/runner.py` | `run_baselines.sh` |
+| Bloom-filter RAPPOR: detector under both threshold rules | the first two studies with the RAPPOR roots; `studies/rappor/epsilon_validation.py` | `run_rappor_study.sh` |
+| Bloom-filter RAPPOR: mechanism and attacks | `studies/rappor/validation.py` | `run_rappor_validation.sh` |
+| Bloom-filter RAPPOR: co-occurrence correction | `studies/rappor/correction_validation.py` | `run_rappor_correction.sh` |
+| Bloom-filter RAPPOR: candidate selection and block estimation (F1 to F7) | `studies/rappor/feature_comparison.py` | `run_rappor_features.sh` |
 
 Figure builders are in `scripts/plots/`; figures are written under `results/figures/`.
+
+### Bloom-filter RAPPOR
+
+RAPPOR runs on its native parameters. `d = 256, B = 128, h = 2, C = 8, f = 0.5` are fixed
+(`frequency_oracles/config.py`); for an experimental ε the IRR parameters follow from
+`p0 = 1 / (1 + exp(ε / (2h)))`, `p1 = 1 - p0`, `p = (p0 - f/2) / (1 - f)`, `q = 1 - p`, resolved once
+(`protocols/rappor.py: settings`). The achieved ε is recomputed from `f, p, q, h` and stored next to the
+requested one in every run directory, simulated run and scored row. ε = 6 is above what the fixed `f` and `h`
+reach (4.39) and is reported as infeasible. The pilot of the three validation studies keeps `p = 0.25, q = 0.75`
+(ε about 2.04).
+
+```bash
+bash scripts/frequency_oracles/run_rappor_study.sh params      # resolved parameter table, mechanism validation per ε (CPU, about a minute)
+bash scripts/frequency_oracles/run_rappor_study.sh             # params, then ε 0.1 to 1.0 and ε 1, 2, 4 (GPU)
+VARIANT=F5 bash scripts/frequency_oracles/run_rappor_study.sh main
+```
+
+The detector is the four-feature FT-Transformer of the other oracles, trained at one attacker share and on every
+share, each with the fixed and the MSE-selected threshold. `VARIANT` selects how the target block behind
+`block_projection` and `block_overlap` is estimated (`F4` background-centred second moment, the default; `F5`
+compatibility-corrected moment; `F6` marginal weights alone; `F7` covariance). Every dataset is restricted to
+the first 256 items. FIAD and Diffstats are not defined on RAPPOR reports. Outputs:
+`results/rappor_epsilon_validation/`, `results/rappor_threshold_study/`, `results/rappor_mse_threshold_study/`,
+`results/rappor_eps_1_2_4_threshold_study/`, `results/rappor_eps_1_2_4_mse_threshold_study/`.
+
+The three validation studies (no model is trained) each take `all` or `smoke`:
+`run_rappor_validation.sh` writes `results/rappor_validation/`, `run_rappor_correction.sh`
+`results/rappor_correction/`, `run_rappor_features.sh` `results/rappor_feature_comparison/`; the last two read the
+stored runs of the first. Method and results: `attacker_detector/frequency_oracles/studies/rappor/README.md`.
 
 ## Mean / variance
 
@@ -536,12 +575,14 @@ Experiment settings are read from YAML files under `configs/mean_variance/` (not
 ## Tests
 
 ```bash
-for suite in frequency_oracles mean_variance reference_beta igr threshold_scaling mse_threshold feature_analysis; do
+for suite in frequency_oracles rappor mean_variance reference_beta igr threshold_scaling mse_threshold feature_analysis; do
     python -m unittest discover -s tests/$suite -t .
 done
 ```
 
-214 tests; the full set takes about eight minutes on a laptop CPU.
+The full set takes about nine minutes on a laptop CPU. `tests/rappor` (124 tests, about one minute) also holds
+regression tests that OUE, OLH and HST and their attacks are unchanged by the RAPPOR extension, and a miniature of
+the threshold and MSE studies on RAPPOR roots.
 
 ## License
 

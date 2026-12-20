@@ -1,4 +1,4 @@
-"""FIAD's mining chunks (attacker_detector/FIAD.py): users are cut into chunks in a shuffled order, so fake users
+"""FIAD's mining chunks (attacker_detector/frequency_oracles/baselines/fiad.py): users are cut into chunks in a shuffled order, so fake users
 stacked after the genuine ones (as the generators store them) do not form a fake-only chunk.
 
     python -m unittest tests.threshold_scaling.test_fiad_chunks
@@ -7,7 +7,7 @@ import unittest
 
 import numpy as np
 
-from attacker_detector.FIAD import fiad_detect
+from attacker_detector.frequency_oracles.baselines.fiad import fiad_detect
 from attacker_detector.frequency_oracles.protocols.theory import oue_params
 
 EPS = 1.0

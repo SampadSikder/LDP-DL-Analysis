@@ -289,7 +289,7 @@ class TestUtility(unittest.TestCase):
             self.assertTrue((np.isnan(g) and np.isnan(want)) or abs(g - want) < 1e-12, (t, g, want))
 
     def test_curve_matches_rundata_on_a_simulated_run(self):
-        from attacker_detector import igr
+        from attacker_detector.frequency_oracles.analysis import igr as igr
         from attacker_detector.utility_threshold import UtilityRun, igr_curve
         from attacker_detector.frequency_oracles.config import DATASET_CONFIGS
         run = dict(root='x', dataset_type='fire', protocol='OUE', epsilon=1.0, attacker_ratio=0.1,

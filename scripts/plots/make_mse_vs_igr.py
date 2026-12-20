@@ -30,7 +30,7 @@ sys.path.insert(0, ROOT)
 import style  # noqa: E402
 import make_mse_threshold_figures as MS  # noqa: E402
 from make_cross_summary import dot_figure  # noqa: E402
-from attacker_detector.mse_threshold_table import VARIANTS  # noqa: E402
+from attacker_detector.frequency_oracles.studies.mse_threshold.table import VARIANTS  # noqa: E402
 
 BETAS = [0.01, 0.05, 0.06, 0.08, 0.10, 0.20]
 PROTOCOLS = {'mga-a': ['OUE', 'HST_User', 'OLH_Server', 'HST_Server'], 'apa': ['OUE', 'HST_User', 'OLH_Server']}

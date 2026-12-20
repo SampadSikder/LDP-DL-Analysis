@@ -26,7 +26,7 @@ from make_mse_vs_igr import section as mse_vs_igr  # noqa: E402
 from make_threshold_scaling_figures import fiad_runs, overall_value  # noqa: E402
 from make_threshold_scaling_page import (ALABEL, BETAS, CELLS, DATASETS, PLABEL, STYLE_FROM, TIGHT, cols, figure,  # noqa: E402
                                          n2, n3, table)
-from attacker_detector.mse_threshold_table import BEST, MAIN, PAIRS, SOURCE  # noqa: E402
+from attacker_detector.frequency_oracles.studies.mse_threshold.table import BEST, MAIN, PAIRS, SOURCE  # noqa: E402
 
 SOURCE_CFG = os.path.join(ROOT, 'results', 'threshold_and_scaling_study', 'study_config.json')
 NAMES = {
@@ -686,7 +686,7 @@ def build(run_dir):
     <dt>Results</dt>
     <dd><code>results/{name}/</code> (on the server: <code>results/mse_threshold_study/</code>): <code>thresholds/</code>, <code>scores/</code>, <code>logs/</code>, <code>comparison/{{side_by_side,in_dist,cross}}/</code>.</dd>
     <dt>Server command</dt>
-    <dd><code>SOURCE=results/threshold_and_scaling_study_20261121_050401 bash scripts/run_mse_threshold_study.sh all</code> on GPU 2. Simulation 75 min, thresholds 16 min, scoring 27 min.</dd>
+    <dd><code>SOURCE=results/threshold_and_scaling_study_20261121_050401 bash scripts/frequency_oracles/run_mse_threshold_study.sh all</code> on GPU 2. Simulation 75 min, thresholds 16 min, scoring 27 min.</dd>
     <dt>Local commands</dt>
     <dd><code>python scripts/plots/make_mse_threshold_figures.py results/{name}</code>, then <code>python scripts/plots/make_mse_threshold_page.py results/{name}</code>. Utility measure on this page: IGR size (the target-item error stays in the CSV tables); figure colours: matplotlib's default cycle.</dd>
     <dt>Models</dt>
@@ -701,7 +701,7 @@ def build(run_dir):
 <section>
   <h2>Next</h2>
   <ol>
-    <li><strong>Run the equal-weight-per-β calibration.</strong> The all-β calibration helped although 9 of its 14 runs are at β = 0.05, and section 2b shows that its weighting decides which β it mends. The calibration with equal weight per β is implemented and the direct test of how much one cutoff can serve all attacker shares: <code>RESUME=results/mse_threshold_study bash scripts/run_mse_threshold_study.sh check select score table pack</code>.</li>
+    <li><strong>Run the equal-weight-per-β calibration.</strong> The all-β calibration helped although 9 of its 14 runs are at β = 0.05, and section 2b shows that its weighting decides which β it mends. The calibration with equal weight per β is implemented and the direct test of how much one cutoff can serve all attacker shares: <code>RESUME=results/mse_threshold_study bash scripts/frequency_oracles/run_mse_threshold_study.sh check select score table pack</code>.</li>
     <li><strong>A cutoff that depends on the run.</strong> One cutoff per model is too strict at high β on HST-User and removes almost nobody on the server-side protocols. A cutoff chosen from quantities of the run itself (for example the share of users flagged) has not been tried.</li>
     <li><strong>Repeat the training with more seeds</strong> before reading anything into the differences between two models at β = 0.01 and 0.20.</li>
   </ol>
