@@ -14,7 +14,11 @@
 #   bash scripts/run_cross_section_high_eps.sh     # foreground; run again to continue (finished cells are skipped)
 #   -> results/cross_section_high_eps (+ .tar.gz)
 #
-# Env: PY, GPUS (default "2"), JOBS (default 4), RUN_NAME (default cross_section_high_eps), HELDOUT.
+# Env: PY, GPUS (default "2"), JOBS (default 4), RUN_NAME (default cross_section_high_eps), HELDOUT,
+#      SOURCE_DIRS (the source run directories instead of the four above; a new source needs a new RUN_NAME, the
+#      sources of a run directory are fixed at init), e.g. the exact-FIAD re-simulation:
+#   RUN_NAME=cross_section_high_eps_resim_oue SOURCE_DIRS=results/oue_olh_server_resim_mse_threshold_study \
+#     bash scripts/run_cross_section_high_eps.sh
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
@@ -29,8 +33,8 @@ say () { echo "[$(date '+%F %T')] $*"; }
 study () { "$PY" -m attacker_detector.cross_section_high_eps_study "$@" --run-dir "$RUN_DIR"; }
 
 SOURCES=()
-for s in results/mse_threshold_study results/olh_user_mse_threshold_study \
-         results/hst_user_olh_server_apa_mse_threshold_study results/fixed_eps_mse_threshold_study; do
+for s in ${SOURCE_DIRS:-results/mse_threshold_study results/olh_user_mse_threshold_study \
+         results/hst_user_olh_server_apa_mse_threshold_study results/fixed_eps_mse_threshold_study}; do
   if [[ -f $s/study_config.json ]]; then SOURCES+=("$s"); else say "source $s not there, skipped"; fi
 done
 (( ${#SOURCES[@]} )) || { say "no source run directory found"; exit 1; }

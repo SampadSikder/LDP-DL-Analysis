@@ -9,6 +9,7 @@
 #   bash scripts/run_mse_study_missing.sh high_beta       # needed (OLH-User is simulated there but not scored yet)
 #   bash scripts/run_mse_study_missing.sh high_eps_fiad   # optional
 #   bash scripts/run_mse_study_missing.sh exact_fiad      # optional, long
+#   bash scripts/run_mse_study_missing.sh resim_high_eps  # after exact_fiad of an earlier version (no step 3)
 #
 #   olh_user       The OLH-User fixed-beta and pooled-beta checkpoints (results/olh_user_threshold_study) are gone, so
 #                  those models could not be scored at epsilon 2, 4, 6. Trains them again on the same design and
@@ -34,7 +35,9 @@
 #                  simulations differs by 0.002 to 0.006 in F1 per run). This part simulates the design again with
 #                  FIAD flagged at simulation time and trains the three models on those runs, as was done for
 #                  HST-User (scripts/run_cross_section_study.sh resim).
-#                  -> results/oue_olh_server_resim_mse_threshold_study.tar.gz
+#                  Step 3 scores these models on the higher-epsilon held-out runs, as for the other pairs.
+#                  -> results/oue_olh_server_resim_mse_threshold_study.tar.gz, results/cross_section_high_eps_resim_oue.tar.gz
+#   resim_high_eps step 3 of exact_fiad alone (GPU, minutes) -> results/cross_section_high_eps_resim_oue.tar.gz
 #
 # After a part: copy its tarball(s) to results/ on your machine, unpack with `tar xzf <file> -C results`, and run
 # `python scripts/plots/make_mse_study_figures.py`.
@@ -111,7 +114,16 @@ for p in "$@"; do
         SOURCE=$T RUN_NAME=$(basename "$M") BASELINES="diffstats fiad" \
           bash scripts/run_mse_threshold_study.sh check init plan simulate select score table pack || { say "exact_fiad: step 2 failed"; exit 1; }
       fi
-      say "exact_fiad: done -- copy $M.tar.gz" ;;
-    *) echo "unknown part: $p (olh_user, fiad_r8, high_beta, high_eps_fiad, exact_fiad)"; exit 1 ;;
+      say "=== exact_fiad, step 3: these models on the higher-epsilon held-out runs"
+      RUN_NAME=cross_section_high_eps_resim_oue SOURCE_DIRS=$M bash scripts/run_cross_section_high_eps.sh \
+        || { say "exact_fiad: step 3 failed; run this part again (finished cells are skipped)"; exit 1; }
+      say "exact_fiad: done -- copy $M.tar.gz and results/cross_section_high_eps_resim_oue.tar.gz" ;;
+    resim_high_eps)   # step 3 of exact_fiad alone, for a server where steps 1 and 2 are finished
+      M=results/oue_olh_server_resim_mse_threshold_study
+      [[ -f $M/study_config.json ]] || { say "resim_high_eps: $M is not on this machine; run exact_fiad"; exit 1; }
+      RUN_NAME=cross_section_high_eps_resim_oue SOURCE_DIRS=$M bash scripts/run_cross_section_high_eps.sh \
+        || { say "resim_high_eps: some cells failed; run this part again (finished cells are skipped)"; exit 1; }
+      say "resim_high_eps: done -- copy results/cross_section_high_eps_resim_oue.tar.gz" ;;
+    *) echo "unknown part: $p (olh_user, fiad_r8, high_beta, high_eps_fiad, exact_fiad, resim_high_eps)"; exit 1 ;;
   esac
 done

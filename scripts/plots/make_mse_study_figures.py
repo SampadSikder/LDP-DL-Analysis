@@ -735,6 +735,15 @@ def _figure_index(views):
         x = views.get(f'high_beta_b{b:.2f}')
         block(f'Higher β = {b:g}: `high_beta/`', 'high_beta', D.pairs(x, [D.OURS]) if x is not None and len(x) else [],
               lambda a, P, b=b: f'{a}_{P}_b{b:.2f}.png')
+    hb_pairs = sorted({p for b in D.HIGH_BETAS for p in (D.pairs(views[f'high_beta_b{b:.2f}'], [D.OURS])
+                       if views.get(f'high_beta_b{b:.2f}') is not None and len(views[f'high_beta_b{b:.2f}']) else [])})
+    if hb_pairs:
+        out.append('**Higher β, one line per test β (pooled β, MSE threshold; colour = test β, not a method): '
+                   '`high_beta/<kind>/versions/by_beta/`**\n')
+        for kind in D.KINDS:
+            out.append(f'- `high_beta/{kind}/versions/by_beta/` ({KLABEL[kind]}): '
+                       + _links(hb_pairs, lambda a, P: f'high_beta/{kind}/versions/by_beta/{a}_{P}.png'))
+        out.append('')
     out.append('**Transfer to an unseen dataset: `transfer/`**\n')
     out.append('- `transfer/main/paired/` and `transfer/main/bars/` (one figure per version and attack):')
     for variant in D.VERSIONS:
@@ -786,9 +795,9 @@ mse_threshold_scaling_study/
 │   ├── in_dist/{baseline,versions}/
 │   └── cross/{baseline,versions}/
 ├── high_beta/                      pooled model at β = 0.10, 0.15, 0.20 (written when results/high_beta_sweep is present)
-│   ├── in_dist/{baseline,versions}/
+│   ├── in_dist/{baseline,versions}/  versions/by_beta/: one line per test β
 │   └── cross/{baseline,versions}/
-├── transfer/                       in-distribution → cross-dataset model
+├── transfer/                      in-distribution → cross-dataset model
 │   ├── main/{paired,bars}/
 │   ├── fixed_eps/paired/, fixed_eps/high_eps/paired/
 │   └── fixed_beta/paired/, fixed_beta/high_eps/paired/
@@ -980,10 +989,14 @@ What each transfer folder shows:
 | Main run | `results/mse_threshold_scaling_study/` | {src_pairs('main')}: models, Diffstats ({by_src.get('main', 0)} held-out runs) |
 | FIAD of the main run | `results/threshold_and_scaling_study/baseline_runs/` | FIAD on a new simulation of those held-out runs |
 | OLH-User run | `results/olh_user_mse_threshold_study/` | {src_pairs('olh_user')}: models, Diffstats, FIAD ({by_src.get('olh_user', 0)} runs) |
+| FIAD at r′ = 8, corrected | `results/threshold_and_scaling_study/baseline_runs_shuffled/` | {'FIAD with shuffled mining chunks on the r′ = 8 held-out runs; replaces those rows of the line above' if src['main_fiad_redo'][1] else '**not on this machine**'} |
 | Re-simulation | `results/hst_user_olh_server_apa_mse_threshold_study/` | {src_pairs('resim')}: every run simulated again, all models trained again, Diffstats, FIAD ({by_src.get('resim', 0)} runs); replaces the main run for these pairs |
+| Re-simulation, exact FIAD | `results/oue_olh_server_resim_mse_threshold_study/` | {(src_pairs('resim_oue') + ': every run simulated again with FIAD flagged on the same reports, all models trained again, Diffstats (' + str(by_src.get('resim_oue', 0)) + ' runs); replaces the main run for these pairs') if src['resim_oue'][1] else '**not on this machine**'} |
 | ε = 1 model | `results/fixed_eps_mse_threshold_study/` | the model trained at ε = 1 only for the other pairs, Diffstats |
 | Higher ε | `results/eps_1_2_4_6_mse_threshold_study/` | models trained on the ε = 1, 2, 4, 6 design, Diffstats, FIAD (ε sweep) |
+| FIAD of the higher-ε β and r′ sweeps | `results/eps_1_2_4_6_threshold_study/baseline_runs/` | {'FIAD on a new simulation of those held-out runs' if src['higheps_fiad'][1] else '**not on this machine**'} |
 | Cross-section at higher ε | `results/cross_section_high_eps/` | the ε ≤ 1 models scored on the higher-ε held-out runs |
+| Cross-section at higher ε, exact-FIAD models | `results/cross_section_high_eps_resim_oue/` | {'the models of the exact-FIAD re-simulation on the higher-ε held-out runs; replaces the line above for its pairs' if src['xsec_he_resim_oue'][1] else '**not on this machine** (`bash scripts/run_mse_study_missing.sh resim_high_eps`): the higher-ε figures of OUE and OLH-Server (MGA-A) show the earlier models of these pairs'} |
 | Higher β | `results/high_beta_sweep/` | {'pooled model at β 0.10, 0.15, 0.20' if src['high_beta'][1] else '**not on this machine**'} |
 
 ### Populations

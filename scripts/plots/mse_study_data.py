@@ -49,6 +49,8 @@ RUNS = {
     'higheps': os.path.join(RES, 'eps_1_2_4_6_mse_threshold_study'),
 }
 XSEC_HE_RUN = os.path.join(RES, 'cross_section_high_eps')
+# further scorings of the same higher-epsilon held-out runs with models of later sources (optional; same layout)
+XSEC_HE_EXTRA = [os.path.join(RES, 'cross_section_high_eps_resim_oue')]
 HIGH_BETA_RUN = os.path.join(RES, 'high_beta_sweep')
 # baselines of a later fiad stage: <threshold study>/baseline_runs/<root>/<cell>/<run>.csv, filed under the source
 # whose held-out runs they simulate again
@@ -64,7 +66,8 @@ BASELINE_RUNS = {
 # row of the same run
 REDO = {'main_fiad_redo': 'main_fiad', 'olh_user_fiad': 'olh_user'}
 XH_SOURCE = {'mse_threshold_study': 'main', 'olh_user_mse_threshold_study': 'olh_user',
-             'hst_user_olh_server_apa_mse_threshold_study': 'resim', 'fixed_eps_mse_threshold_study': 'fixed_eps'}
+             'hst_user_olh_server_apa_mse_threshold_study': 'resim', 'fixed_eps_mse_threshold_study': 'fixed_eps',
+             'oue_olh_server_resim_mse_threshold_study': 'resim_oue'}
 
 ATTACKS = ['mga-a', 'apa']
 ALL_PROTOCOLS = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server']
@@ -112,7 +115,7 @@ for _b in [0.05] + HIGH_BETAS:
 # model sources in order of preference per setting: the re-simulation supersedes the earlier run of its pairs; the
 # fixed-epsilon run supplies only the epsilon-1 model
 MODEL_SRC = {'main': ['resim', 'resim_oue', 'fixed_eps', 'olh_user', 'main'], 'higheps': ['higheps'],
-             'xsec_higheps': ['xh:resim', 'xh:fixed_eps', 'xh:olh_user', 'xh:main']}
+             'xsec_higheps': ['xh:resim', 'xh:resim_oue', 'xh:fixed_eps', 'xh:olh_user', 'xh:main']}
 
 
 def setting_of(root):
@@ -129,7 +132,7 @@ def _scored(run, depth=1):
 
 def available_sources(main_run=MAIN_RUN):
     """name -> (path, present) of every source the study can read."""
-    out = {'main': main_run, **RUNS, 'xsec_he': XSEC_HE_RUN, 'high_beta': HIGH_BETA_RUN,
+    out = {'main': main_run, **RUNS, 'xsec_he': XSEC_HE_RUN, 'xsec_he_resim_oue': XSEC_HE_EXTRA[0], 'high_beta': HIGH_BETA_RUN,
            **{k: p for k, (p, _) in BASELINE_RUNS.items()}}
     def has(name, p):
         if name in BASELINE_RUNS:
@@ -154,11 +157,12 @@ def load_raw(main_run=MAIN_RUN, log=print):
             log(f'source {name}: {path} has no scored runs, skipped')
             continue
         frames.append(x.assign(src=name, setting=x.root.map(setting_of)))
-    x = _scored(XSEC_HE_RUN, 2)
-    if x is not None:
-        frames.append(x.assign(src='xh:' + x.source.map(XH_SOURCE).fillna(x.source), setting='xsec_higheps'))
-    else:
-        log(f'source xsec_he: {XSEC_HE_RUN} has no scored runs, skipped')
+    for path in [XSEC_HE_RUN] + XSEC_HE_EXTRA:
+        x = _scored(path, 2)
+        if x is not None:
+            frames.append(x.assign(src='xh:' + x.source.map(XH_SOURCE).fillna(x.source), setting='xsec_higheps'))
+        else:
+            log(f'source xsec_he: {path} has no scored runs, skipped')
     x = _scored(HIGH_BETA_RUN)
     if x is not None:
         frames.append(x.assign(src='high_beta', setting=['b%.2f' % b for b in x.attacker_ratio]))
