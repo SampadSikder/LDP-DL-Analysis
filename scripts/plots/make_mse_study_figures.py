@@ -74,7 +74,6 @@ MLABEL = {'f1': 'F1', 'precision': 'Precision', 'recall': 'Recall', 'flagged_pct
 LIM = {'gain': 3.0, 'igr': 3.0}            # symmetric axis limit; values beyond are drawn at the edge with their value
 REFS = {'sym': ['No removal', 'Perfect removal'], 'log': ['No removal', 'Perfect removal'], 'pos': ['Perfect removal']}
 PARS3 = ['epsilon', 'attacker_ratio', 'splits']
-SEP = ' (separate simulation)'
 # short names for the README tables and file stems of the per-version transfer figures
 SHORT = {'Fixed beta + fixed threshold': 'Fixed β, fixed threshold', 'Pooled beta + fixed threshold': 'Pooled β, fixed threshold',
          'Fixed beta + MSE threshold': 'Fixed β, MSE threshold', 'Pooled beta + MSE threshold': 'Pooled β, MSE threshold',
@@ -98,14 +97,9 @@ SEL = None                                  # the command-line selection (set in
 def sweep_figure(v, kind, attack, protocol, names, path, title, note, pars=PARS3, defaults=None, mark=None):
     """Rows: the metrics. Columns: the sweeps in `pars` (a single sweep is laid out two panels wide). `names`: the
     methods drawn in every panel; no removal and perfect removal are added to the recovery rows. mark = (parameter,
-    value): a dotted vertical line at the training value. A method measured on a separate simulation of the primary
-    model's held-out runs is labelled so."""
+    value): a dotted vertical line at the training value."""
     pars = [p for p in pars if not SEL.sweep or p in SEL.sweep] or pars
     metrics = [m for m in METRICS if not SEL.metric or m[0] in SEL.metric]
-    sep = set(D.separate(v, attack, protocol))
-    if sep & set(names + S.REFERENCES):
-        note += (' "Separate simulation": measured on another simulation of the same held-out runs (same users, '
-                 'target items and seed; other perturbation noise).')
     wrap = len(pars) == 1 and len(metrics) > 1
     ncols = 2 if wrap else len(pars)
     nrows = int(np.ceil(len(metrics) / 2)) if wrap else len(metrics)
@@ -132,7 +126,7 @@ def sweep_figure(v, kind, attack, protocol, names, path, title, note, pars=PARS3
                 if not len(x) or not np.isfinite(x[col]).any():
                     continue
                 S.line(ax, x[par], x[col], name, lim=LIM.get(col), floor=floor,
-                       label=S.METHODS[name]['label'] + (SEP if name in sep else ''))
+                       label=S.METHODS[name]['label'])
             xs = sorted(set(np.concatenate([sw[par][sw[par].variant.isin(names + S.REFERENCES)][par].to_numpy(float)])))
             S.data_ticks(ax, xs)
             if scale == 'log':
@@ -328,7 +322,10 @@ def bars_figure(ov_in, ov_cross, attack, protocols, datasets, variant, path):
     model (full bar), both in the model's colour; Diffstats, FIAD and no removal as short lines."""
     S.apply()
     c = S.METHODS[variant]['color']
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(2.3 * len(protocols) + 1.0, 6.4), sharex=True)
+    width = 2.3 * len(protocols) + 1.0
+    if len(protocols) < 3:          # the legend row needs this width (one protocol: the RAPPOR figures)
+        width = max(width, 10.6)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(width, 6.4), sharex=True)
     w, half, slots, centres, lim, n = 0.36, 0.44, [], [], LIM['gain'], {}
     for i, P in enumerate(protocols):
         for j, ds in enumerate(datasets):
@@ -925,7 +922,7 @@ cutoff) have their own figure set in `../threshold_and_scaling_study/` and are n
 ### FIAD and Diffstats
 
 Both are the detectors of Li et al., "Mitigating Data Poisoning Attacks to Local Differential Privacy" (CCS 2025),
-ported step for step from the authors' code (`attacker_detector/DiffStats.py`, `attacker_detector/FIAD.py`) and run
+ported step for step from the authors' code (`attacker_detector/frequency_oracles/baselines/diffstats.py`, `attacker_detector/frequency_oracles/baselines/fiad.py`) and run
 on the whole support matrix of a held-out run; neither is trained and neither sees the labels.
 
 - **Diffstats** compares the histogram of how many items each user supports with the binomial count genuine users
@@ -964,9 +961,6 @@ Solid line with filled marker = MSE threshold; dashed line with open marker = fi
 [`scripts/plots/study_style.py`](../../../../scripts/plots/study_style.py). In transfer figures the open circle is the
 in-distribution model and the filled dot the cross-dataset model, both in the model's colour.
 
-A legend entry ending in "(separate simulation)" marks a curve measured on another simulation of the same held-out
-runs: same users, target items and seed, other perturbation noise (see [Populations](#populations)).
-
 ## 5. Figure index
 
 {_figure_index(views)}
@@ -996,7 +990,7 @@ What each transfer folder shows:
 | Higher ε | `results/eps_1_2_4_6_mse_threshold_study/` | models trained on the ε = 1, 2, 4, 6 design, Diffstats, FIAD (ε sweep) |
 | FIAD of the higher-ε β and r′ sweeps | `results/eps_1_2_4_6_threshold_study/baseline_runs/` | {'FIAD on a new simulation of those held-out runs' if src['higheps_fiad'][1] else '**not on this machine**'} |
 | Cross-section at higher ε | `results/cross_section_high_eps/` | the ε ≤ 1 models scored on the higher-ε held-out runs |
-| Cross-section at higher ε, exact-FIAD models | `results/cross_section_high_eps_resim_oue/` | {'the models of the exact-FIAD re-simulation on the higher-ε held-out runs; replaces the line above for its pairs' if src['xsec_he_resim_oue'][1] else '**not on this machine** (`bash scripts/run_mse_study_missing.sh resim_high_eps`): the higher-ε figures of OUE and OLH-Server (MGA-A) show the earlier models of these pairs'} |
+| Cross-section at higher ε, exact-FIAD models | `results/cross_section_high_eps_resim_oue/` | {'the models of the exact-FIAD re-simulation on the higher-ε held-out runs; replaces the line above for its pairs' if src['xsec_he_resim_oue'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_mse_study_missing.sh resim_high_eps`): the higher-ε figures of OUE and OLH-Server (MGA-A) show the earlier models of these pairs'} |
 | Higher β | `results/high_beta_sweep/` | {'pooled model at β 0.10, 0.15, 0.20' if src['high_beta'][1] else '**not on this machine**'} |
 
 ### Populations
@@ -1008,13 +1002,14 @@ together. A second simulation of a run keeps the users' items, the target set an
 {sep_rows['pairs_text']} it draws other perturbation noise, so the no-removal IGR of the two simulations
 differs slightly (by at most {sep_rows['nd_max']:.3f}); for the other pairs a second simulation reproduces the run exactly.
 
-Consequences, all labelled in the figures and listed in the audit:
+Consequences (listed in the audit; the figures carry no mark):
 
 - FIAD of the main run was flagged later, on a new simulation of the held-out runs (the stored runs do not keep
-  the report matrix). For {sep_rows['pairs_text']} that is a separate simulation; for the other pairs it is the
-  identical population. Diffstats is always on the identical population.
-- The ε = 1 model of {sep_rows['fixed_eps_text']} was scored on its own simulation of the held-out runs; in its
-  `versions/` figures the pooled-β reference curve of those pairs comes from the main run.
+  the report matrix). For {sep_rows['pairs_text']} that is not the models' population, so the ε ≤ 1 figures of these
+  pairs use the exact-FIAD re-simulation (`results/oue_olh_server_resim_mse_threshold_study/`: FIAD flagged on the same
+  reports as the models) wherever it is on this machine. Diffstats is always on the identical population.
+- {sep_rows['incompatible_text']}
+{f"- The ε = 1 model of {sep_rows['fixed_eps_text']} was scored on its own simulation of the held-out runs; in its `versions/` figures the pooled-β reference curve of those pairs comes from the main run." if sep_rows['fixed_eps_text'] != 'no pair' else ''}
 - Measured size of the effect: Diffstats flagged on two simulations of the same runs differs in F1 by
   {sep_rows['f1_mean']:.4f} on average per run (largest {sep_rows['f1_max']:.3f}) and in IGR by {sep_rows['igr_mean']:.3f}
   on average ([`tables/baseline_population_check.csv`](tables/baseline_population_check.csv)).
@@ -1037,11 +1032,11 @@ every figure with its colour. [`tables/verification.md`](tables/verification.md)
 Launcher for the missing runs (lab server, foreground, resumable; one part per gap):
 
 ```bash
-bash scripts/run_mse_study_missing.sh olh_user        # OLH-User models again (FIAD with shuffled chunks) + their scoring at ε = 1, 2, 4, 6
-bash scripts/run_mse_study_missing.sh fiad_r8         # FIAD at r′ = 8 again with shuffled chunks (main run)
-bash scripts/run_mse_study_missing.sh high_beta       # the higher-β sweep
-bash scripts/run_mse_study_missing.sh high_eps_fiad   # optional: FIAD on the β and r′ sweeps of the higher-ε design
-bash scripts/run_mse_study_missing.sh exact_fiad      # optional: OUE and OLH-Server (MGA-A) simulated again with FIAD
+bash scripts/frequency_oracles/run_mse_study_missing.sh olh_user        # OLH-User models again (FIAD with shuffled chunks) + their scoring at ε = 1, 2, 4, 6
+bash scripts/frequency_oracles/run_mse_study_missing.sh fiad_r8         # FIAD at r′ = 8 again with shuffled chunks (main run)
+bash scripts/frequency_oracles/run_mse_study_missing.sh high_beta       # the higher-β sweep
+bash scripts/frequency_oracles/run_mse_study_missing.sh high_eps_fiad   # optional: FIAD on the β and r′ sweeps of the higher-ε design
+bash scripts/frequency_oracles/run_mse_study_missing.sh exact_fiad      # optional: OUE and OLH-Server (MGA-A) simulated again with FIAD
                                                       # flagged at simulation time, models trained again on those runs
 ```
 
@@ -1070,7 +1065,7 @@ A model is trained at ONE value of a parameter and tested along the sweeps, so e
 is unseen in training and in the choice of the cutoff. Same features, training procedure and budget as the other
 models (for the ε = 1 model the budget is lowered to what its 9 settings can supply with equal rows per setting).
 At ε = 1, 2, 4, 6 the same models, at the same frozen thresholds, are scored on the held-out runs of the higher-ε
-study (`scripts/run_cross_section_high_eps.sh`); this differs from `high_eps/`, where the models are trained on the
+study (`scripts/frequency_oracles/run_cross_section_high_eps.sh`); this differs from `high_eps/`, where the models are trained on the
 higher-ε design itself.
 
 {chr(10).join(xsec_blocks)}
@@ -1078,7 +1073,7 @@ higher-ε design itself.
 
 ### Higher ε: the four versions trained and tested on the ε = 1, 2, 4, 6 design
 
-Source: `results/eps_1_2_4_6_mse_threshold_study/` (`scripts/run_high_eps_study.sh`). FIAD was flagged on the ε-sweep
+Source: `results/eps_1_2_4_6_mse_threshold_study/` (`scripts/frequency_oracles/run_high_eps_study.sh`). FIAD was flagged on the ε-sweep
 held-out runs only, Diffstats on every held-out run. CSV:
 [`tables/high_beta_eps_sweeps_in_dist.csv`](tables/high_beta_eps_sweeps_in_dist.csv),
 [`tables/high_beta_eps_sweeps_cross.csv`](tables/high_beta_eps_sweeps_cross.csv).
@@ -1086,7 +1081,7 @@ held-out runs only, Diffstats on every held-out run. CSV:
 {he_tabs}
 ### Higher β: the pooled model at β = 0.10, 0.15, 0.20
 
-Source: `results/high_beta_sweep/` (`scripts/run_high_beta_study.sh`): no model trained, the pooled-β model at its
+Source: `results/high_beta_sweep/` (`scripts/frequency_oracles/run_high_beta_study.sh`): no model trained, the pooled-β model at its
 frozen thresholds on new held-out runs.
 
 {hb_tabs}

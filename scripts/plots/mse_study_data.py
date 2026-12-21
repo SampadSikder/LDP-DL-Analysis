@@ -172,7 +172,13 @@ def load_raw(main_run=MAIN_RUN, log=print):
         x = _read(sorted(glob.glob(os.path.join(path, '*', '*', '*.csv'))))
         if x is not None:
             frames.append(x.assign(src=name, setting=setting, kind='both'))
-    d = pd.concat(frames, ignore_index=True)
+    return label_rows(pd.concat(frames, ignore_index=True), log)
+
+
+def label_rows(d, log=print):
+    """Scored rows (with src and setting) -> the rows of the study's versions, baselines and references, with the
+    columns variant, nd, gain, flagged_pct, mse. Shared with figure builders of other run directories
+    (make_rappor_study_figures.py)."""
     rule = d.threshold_rule.where(d.threshold_rule.notna(), '')
     # the higher-epsilon study calibrates the pooled cutoff on all its settings under the name 'mse' when it has no
     # 'mse_all_beta' rows; the main sources always carry 'mse_all_beta'

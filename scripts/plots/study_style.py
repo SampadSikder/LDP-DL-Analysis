@@ -58,7 +58,7 @@ REFERENCES = ['No removal', 'Perfect removal']
 
 PROTOCOL_ORDER = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server']
 PROTOCOL_LABEL = {'OUE': 'OUE', 'OLH_Server': 'OLH-Server', 'HST_Server': 'HST-Server', 'HST_User': 'HST-User',
-                  'OLH_User': 'OLH-User'}
+                  'OLH_User': 'OLH-User', 'RAPPOR': 'Bloom-filter RAPPOR'}
 DATASET_ORDER = ['zipf', 'emoji', 'fire']
 DATASET_LABEL = {'zipf': 'Zipf', 'emoji': 'Emoji', 'fire': 'Fire'}
 ATTACK_ORDER = ['mga-a', 'apa']
