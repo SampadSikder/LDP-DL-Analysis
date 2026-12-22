@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-section models at higher epsilon (lab server; method: attacker_detector/frequency_oracles/studies/cross_section_high_eps/study.py).
+# Cross-section models at higher epsilon (method: attacker_detector/frequency_oracles/studies/cross_section_high_eps/study.py).
 # The model trained at epsilon 1 only, the model trained at beta 0.05 only (epsilon <= 1) and, as reference, the
 # pooled model, each at its frozen thresholds, scored on the held-out runs of the higher-epsilon study
 # (results/eps_1_2_4_6_mse_threshold_study: epsilon 1, 2, 4, 6 at beta 0.05, r' 4, plus its beta and r' sweeps at
@@ -21,8 +21,7 @@
 #     bash scripts/frequency_oracles/run_cross_section_high_eps.sh
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 GPUS=${GPUS-2}
 JOBS=${JOBS:-4}
 GPU_LIST=($GPUS)
@@ -54,6 +53,6 @@ for i in "${!pids[@]}"; do
 done
 study table || say "table: some cells are missing (see the logs); run the script again"
 tar czf "$RUN_DIR.tar.gz.tmp" -C results "$(basename "$RUN_DIR")" && mv "$RUN_DIR.tar.gz.tmp" "$RUN_DIR.tar.gz"
-say "pack: $RUN_DIR.tar.gz -- on your machine: scp <server>:$(pwd)/$RUN_DIR.tar.gz results/ && tar xzf results/$(basename "$RUN_DIR").tar.gz -C results"
+say "pack: $RUN_DIR.tar.gz"
 (( bad )) && exit 1
 exit 0

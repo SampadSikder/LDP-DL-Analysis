@@ -16,6 +16,11 @@ Sources (run directories under results/, read only; a missing one is skipped):
                                                                  held-out runs (threshold study's fiad stage)
   main_fiad_redo  threshold_and_scaling_study/baseline_runs_shuffled   FIAD at r' = 8 again, mining chunks shuffled
   resim_oue       oue_olh_server_resim_mse_threshold_study       optional: OUE, OLH-Server (MGA-A) simulated again with FIAD
+  rappor          rappor_f5_mse_threshold_study                  Bloom-filter RAPPOR, target block F5, main design: models only
+  rappor_higheps  rappor_f5_eps_1_2_4_mse_threshold_study        the same at epsilon 1, 2, 4 (6 is infeasible for RAPPOR)
+  xh:rappor       rappor_f5_cross_section_high_eps               its epsilon-1, fixed-beta and pooled models at epsilon 1, 2, 4
+  high_beta_rappor  rappor_f5_high_beta_sweep                    its pooled model at beta 0.10, 0.15, 0.20
+                  RAPPOR has no FIAD or Diffstats (not defined on Bloom-filter reports, NO_BASELINES)
 
 Populations. Two rows describe the SAME held-out population when their source directories hold the same simulated
 run: same configuration key and seed, and the same no-removal IGR to 1e-9 (the estimate of the unfiltered reports;
@@ -47,11 +52,14 @@ RUNS = {
     'resim_oue': os.path.join(RES, 'oue_olh_server_resim_mse_threshold_study'),     # optional (run_mse_study_missing.sh exact_fiad)
     'fixed_eps': os.path.join(RES, 'fixed_eps_mse_threshold_study'),
     'higheps': os.path.join(RES, 'eps_1_2_4_6_mse_threshold_study'),
+    'rappor': os.path.join(RES, 'rappor_f5_mse_threshold_study'),                 # target block F5 (the primary one)
+    'rappor_higheps': os.path.join(RES, 'rappor_f5_eps_1_2_4_mse_threshold_study'),
 }
 XSEC_HE_RUN = os.path.join(RES, 'cross_section_high_eps')
 # further scorings of the same higher-epsilon held-out runs with models of later sources (optional; same layout)
-XSEC_HE_EXTRA = [os.path.join(RES, 'cross_section_high_eps_resim_oue')]
+XSEC_HE_EXTRA = [os.path.join(RES, 'cross_section_high_eps_resim_oue'), os.path.join(RES, 'rappor_f5_cross_section_high_eps')]
 HIGH_BETA_RUN = os.path.join(RES, 'high_beta_sweep')
+HIGH_BETA_EXTRA = {'high_beta_rappor': os.path.join(RES, 'rappor_f5_high_beta_sweep')}     # name -> run directory
 # baselines of a later fiad stage: <threshold study>/baseline_runs/<root>/<cell>/<run>.csv, filed under the source
 # whose held-out runs they simulate again
 BASELINE_RUNS = {
@@ -67,11 +75,17 @@ BASELINE_RUNS = {
 REDO = {'main_fiad_redo': 'main_fiad', 'olh_user_fiad': 'olh_user'}
 XH_SOURCE = {'mse_threshold_study': 'main', 'olh_user_mse_threshold_study': 'olh_user',
              'hst_user_olh_server_apa_mse_threshold_study': 'resim', 'fixed_eps_mse_threshold_study': 'fixed_eps',
-             'oue_olh_server_resim_mse_threshold_study': 'resim_oue'}
+             'oue_olh_server_resim_mse_threshold_study': 'resim_oue', 'rappor_f5_mse_threshold_study': 'rappor'}
 
 ATTACKS = ['mga-a', 'apa']
-ALL_PROTOCOLS = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server']
+ALL_PROTOCOLS = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server', 'RAPPOR']
 UNSUPPORTED = {('apa', 'HST_Server'): 'the generator has no APA for HST-Server (it always produces MGA-A reports)'}
+# protocols run in some figure categories only (none at present: every protocol is expected in every category)
+PROTOCOL_CATEGORIES = {}
+# protocols without the published baselines
+NO_BASELINES = {'RAPPOR': 'FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports'}
+# (protocol, epsilon) that cannot be run
+INFEASIBLE = {('RAPPOR', 6.0): 'epsilon 6 is above the bound Bloom-filter RAPPOR reaches with f = 0.5 and h = 2 (4.39)'}
 DATASETS = ['zipf', 'emoji', 'fire']
 KINDS = ['in_dist', 'cross']
 KEY = ['attack', 'dataset_type', 'protocol', 'epsilon', 'attacker_ratio', 'target_set_size', 'splits']
@@ -114,12 +128,17 @@ for _b in [0.05] + HIGH_BETAS:
                                               primary=OURS)
 # model sources in order of preference per setting: the re-simulation supersedes the earlier run of its pairs; the
 # fixed-epsilon run supplies only the epsilon-1 model
-MODEL_SRC = {'main': ['resim', 'resim_oue', 'fixed_eps', 'olh_user', 'main'], 'higheps': ['higheps'],
-             'xsec_higheps': ['xh:resim', 'xh:resim_oue', 'xh:fixed_eps', 'xh:olh_user', 'xh:main']}
+MODEL_SRC = {'main': ['resim', 'resim_oue', 'fixed_eps', 'olh_user', 'rappor', 'main'], 'higheps': ['higheps', 'rappor_higheps'],
+             'xsec_higheps': ['xh:resim', 'xh:resim_oue', 'xh:fixed_eps', 'xh:olh_user', 'xh:rappor', 'xh:main']}
 
 
 def setting_of(root):
-    return 'higheps' if re.match(r'oat_eps_1_2_4_6_', str(root)) else 'main'
+    return 'higheps' if re.match(r'(oat_eps_1_2_4_6_|rappor_eps_1_2_4_)', str(root)) else 'main'
+
+
+def in_scope(category, protocol):
+    """True when the protocol was run for this figure category."""
+    return protocol not in PROTOCOL_CATEGORIES or category in PROTOCOL_CATEGORIES[protocol]
 
 
 def _read(files):
@@ -132,7 +151,8 @@ def _scored(run, depth=1):
 
 def available_sources(main_run=MAIN_RUN):
     """name -> (path, present) of every source the study can read."""
-    out = {'main': main_run, **RUNS, 'xsec_he': XSEC_HE_RUN, 'xsec_he_resim_oue': XSEC_HE_EXTRA[0], 'high_beta': HIGH_BETA_RUN,
+    out = {'main': main_run, **RUNS, 'xsec_he': XSEC_HE_RUN, 'xsec_he_resim_oue': XSEC_HE_EXTRA[0],
+           'xsec_he_rappor': XSEC_HE_EXTRA[1], 'high_beta': HIGH_BETA_RUN, **HIGH_BETA_EXTRA,
            **{k: p for k, (p, _) in BASELINE_RUNS.items()}}
     def has(name, p):
         if name in BASELINE_RUNS:
@@ -163,11 +183,12 @@ def load_raw(main_run=MAIN_RUN, log=print):
             frames.append(x.assign(src='xh:' + x.source.map(XH_SOURCE).fillna(x.source), setting='xsec_higheps'))
         else:
             log(f'source xsec_he: {path} has no scored runs, skipped')
-    x = _scored(HIGH_BETA_RUN)
-    if x is not None:
-        frames.append(x.assign(src='high_beta', setting=['b%.2f' % b for b in x.attacker_ratio]))
-    else:
-        log(f'source high_beta: {HIGH_BETA_RUN} has no scored runs, skipped')
+    for name, path in [('high_beta', HIGH_BETA_RUN)] + list(HIGH_BETA_EXTRA.items()):
+        x = _scored(path)
+        if x is not None:
+            frames.append(x.assign(src=name, setting=['b%.2f' % b for b in x.attacker_ratio]))
+        else:
+            log(f'source {name}: {path} has no scored runs, skipped')
     for name, (path, setting) in BASELINE_RUNS.items():
         x = _read(sorted(glob.glob(os.path.join(path, '*', '*', '*.csv'))))
         if x is not None:
@@ -185,8 +206,10 @@ def label_rows(d, log=print):
     variant = [VERSION_OF.get((m, r)) or REF_OF.get(m) for m, r in zip(d.model, rule)]
     d['variant'] = variant
     he = (d.setting == 'higheps') & (d.model == POOLED_MODEL)
-    if he.any() and not (he & (rule == 'mse_all_beta')).any():
-        d.loc[he & (rule == 'mse'), 'variant'] = OURS
+    for src in sorted(set(d.src[he])):          # per run directory: a later one may store both names
+        mine = he & (d.src == src)
+        if not (mine & (rule == 'mse_all_beta')).any():
+            d.loc[mine & (rule == 'mse'), 'variant'] = OURS
     d = d[d.variant.notna()].copy()
     for c in ('epsilon', 'attacker_ratio'):
         d[c] = d[c].astype(float).round(6)
@@ -271,7 +294,7 @@ def pair_view(raw, category, attack, protocol):
 
 def view(raw, category, datasets=None):
     """pair_view of every pair with data, one frame."""
-    parts = [pair_view(raw, category, a, P) for a in ATTACKS for P in ALL_PROTOCOLS]
+    parts = [pair_view(raw, category, a, P) for a in ATTACKS for P in ALL_PROTOCOLS if in_scope(category, P)]
     v = pd.concat([p for p in parts if len(p)], ignore_index=True) if any(len(p) for p in parts) else raw.iloc[0:0].assign(pop=[])
     if datasets:
         v = v[v.dataset_type.isin(datasets)]

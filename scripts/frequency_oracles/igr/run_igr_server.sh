@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# IGR (item gain ratio) comparison on the lab server: our v3 FT-Transformer vs FIAD vs Diffstats, each run
+# IGR (item gain ratio) comparison: our v3 FT-Transformer vs FIAD vs Diffstats, each run
 # as "remove the users it flags, then re-estimate" (method: attacker_detector/frequency_oracles/analysis/igr.py). Every stage is
 # resumable: re-run the same command after a crash or kill and finished runs are skipped. Existing results
 # and datasets are only read; everything new goes to results/<root>/igr/ and results/figures/frequency_oracle/igr/.
@@ -20,7 +20,7 @@
 #   collect  merge per-run rows -> results/<root>/igr/igr_runs.csv; F1 on the re-simulated runs vs the
 #            stored held-out predictions -> igr_f1_check.csv
 #   figures  scripts/frequency_oracles/igr/igr_figures.py -> results/figures/frequency_oracle/igr/
-#   pack     results/igr_results.tar.gz (CSVs, designs, figures; no caches) to copy to your machine
+#   pack     results/igr_results.tar.gz (CSVs, designs, figures; no caches)
 #
 # Env overrides: PY, SHARDS (default 8), PROC (default 4), IGR_GPU (GPU(s) for our model's forward pass,
 #   space-separated, shards spread round-robin, e.g. "0 1 2"; default 0; empty = CPU), ROOTS (space-separated results roots, default the five *_v3f roots),
@@ -38,14 +38,11 @@ for f in attacker_detector/frequency_oracles/analysis/igr.py scripts/frequency_o
 done
 if (( ${#missing[@]} )); then
   echo "run_igr_server.sh: checkout at $(pwd) is missing files:"; printf '  %s\n' "${missing[@]}"
-  echo "fix: commit + push them from your machine, then 'git pull' here"; exit 1
+  echo "fix: update this checkout to a commit that has them"; exit 1
 fi
 
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-if [[ -z ${PY:-} ]]; then
-  PY=$CONDA_BASE/envs/attacker-detector-wsp/bin/python
-  [[ -x $PY ]] || PY=$CONDA_BASE/envs/attacker-detector/bin/python
-fi
+PY_ENVS="attacker-detector-wsp attacker-detector"
+source scripts/python_env.sh
 SHARDS=${SHARDS:-8}
 PROC=${PROC:-4}
 IGR_GPU=${IGR_GPU-0}
@@ -117,8 +114,7 @@ stage_pack () {
   [[ -d results/figures/frequency_oracle/igr ]] && files="$files results/figures/frequency_oracle/igr"
   [[ -z $files ]] && { say "pack: nothing collected yet"; return 1; }
   tar czf results/igr_results.tar.gz $files
-  say "pack: results/igr_results.tar.gz ($(du -h results/igr_results.tar.gz | cut -f1)) -- on your machine:"
-  say "  scp <server>:$(pwd)/results/igr_results.tar.gz . && tar xzf igr_results.tar.gz"
+  say "pack: results/igr_results.tar.gz ($(du -h results/igr_results.tar.gz | cut -f1))"
 }
 
 STAGES=("$@")

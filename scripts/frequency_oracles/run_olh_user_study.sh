@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OLH-User under the MSE threshold and scaling study (lab server), both attacks, in-distribution and
+# OLH-User under the MSE threshold and scaling study, both attacks, in-distribution and
 # cross-dataset models. The protocol no earlier study covered, so its models are trained here:
 #
 #   1. threshold and scaling study (scripts/frequency_oracles/run_threshold_scaling_study.sh), config

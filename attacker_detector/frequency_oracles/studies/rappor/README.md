@@ -31,8 +31,9 @@ Library code:
 - Pilot of the three validation studies: `p = 0.25, q = 0.75, f = 0.5`, ε = 2.0433. Its results are pilot results,
   not ε = 2 results.
 - Features: `block_projection, block_overlap, one_deviation, excess_share` (the order of the other oracles).
-  Target block: 16 items with the largest support excess over cohorts; weights from `F4` (background-centred
-  second moment, default), `F5` (compatibility-corrected), `F6` (marginal excess only) or `F7` (covariance).
+  Target block: 16 items with the largest support excess over cohorts; weights from `F5` (compatibility-corrected
+  moment, default), `F4` (background-centred second moment), `F6` (marginal excess only) or `F7` (covariance).
+  F4 fails on Zipf at ε = 4, F5 does not (results/figures/frequency_oracle/rappor_mse_threshold_study).
 - Removal metrics: the frequency estimate is the least-squares fit of the cohorts' debiased bit rates on the
   dictionary, one additive contribution per report (`rappor.decoder`).
 - Datasets: zipf, emoji and fire restricted to their first 256 items.

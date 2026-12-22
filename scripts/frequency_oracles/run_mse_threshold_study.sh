@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# MSE threshold study on the lab server (method: attacker_detector/frequency_oracles/studies/mse_threshold/study.py).
+# MSE threshold study (method: attacker_detector/frequency_oracles/studies/mse_threshold/study.py).
 # The cut-off of a detector is chosen on the mean squared error of the target items instead of on IGR.
 # No model is trained: the unscaled models of a finished threshold and scaling study are read (SOURCE):
 #   fixed beta 4 features, fixed beta 3 features, pooled beta 4 features -- none with per-run median/IQR.
@@ -40,8 +40,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 GPUS=${GPUS-2}                       # GPUS= (empty) runs on the CPU
 JOBS=${JOBS:-4}
 SHARDS=${SHARDS:-8}
@@ -141,8 +140,7 @@ stage_table () { study table 2>&1 | tee "$RUN_DIR/logs/table.log"; return "${PIP
 stage_pack () {
   tar czf "$TARBALL.tmp" -C "$RES" --exclude="$(basename "$RUN_DIR")/simulated_runs" "$(basename "$RUN_DIR")" \
     && mv "$TARBALL.tmp" "$TARBALL" || return 1
-  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1)) -- on your machine, from the repository root:"
-  say "  scp <server>:$(cd "$RES" && pwd)/$(basename "$TARBALL") results/ && tar xzf results/$(basename "$TARBALL") -C results"
+  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 }
 
 echo "=== run_mse_threshold_study.sh ${STAGES[*]}  run directory: $RUN_DIR"

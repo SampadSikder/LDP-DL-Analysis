@@ -20,6 +20,8 @@ from attacker_detector.frequency_oracles.generation import rappor_simulate as rs
 from attacker_detector.frequency_oracles.generation.rappor_run import stream
 from attacker_detector.frequency_oracles.generation.simulate import get_distribution_generator
 from attacker_detector.frequency_oracles.protocols import rappor, theory
+from attacker_detector.frequency_oracles.studies.cross_section_high_eps import study as xh
+from attacker_detector.frequency_oracles.studies.high_beta_sweep import study as hb
 from attacker_detector.frequency_oracles.studies.mse_threshold import study as ms
 from attacker_detector.frequency_oracles.studies.threshold_scaling import study as st
 
@@ -162,7 +164,7 @@ class Features(unittest.TestCase):
 
     def test_variants_are_the_item_candidate_methods(self):
         self.assertEqual(fo_config.RAPPOR_VARIANTS, ('F4', 'F5', 'F6', 'F7'))
-        self.assertEqual(fo_config.RAPPOR_DEFAULT_VARIANT, 'F4')
+        self.assertEqual(fo_config.RAPPOR_DEFAULT_VARIANT, 'F5')
         expected = {'F4': ('item_excess', 'E2', 'item'), 'F5': ('item_excess', 'E3', 'item'),
                     'F6': ('item_excess', 'marginal', 'item'), 'F7': ('item_excess', 'E1', 'item')}
         self.assertEqual({v: RF.METHODS[v] for v in fo_config.RAPPOR_VARIANTS}, expected)
@@ -266,9 +268,10 @@ class TargetValues(unittest.TestCase):
 
 N, ROOT_NAME = 4000, 'mini_rappor'
 VARIANTS = ['fixed_beta__four_features_unscaled', 'pooled_beta__four_features_unscaled']
+FIXED_EPS = 'fixed_eps__four_features_unscaled'
 
 
-def _design(epsilons=((1.0, 0.05), (2.0, 0.05), (2.0, 0.1))):
+def _design(epsilons=((1.0, 0.05), (1.0, 0.1), (2.0, 0.05), (2.0, 0.1))):
     runs = [{'dataset_type': d, 'protocol': 'RAPPOR', 'epsilon': e, 'attacker_ratio': b, 'target_set_size': 10,
              'splits': 4, 'train': 1, 'holdout': 1} for d in st.DATASETS for e, b in epsilons]
     return {'design': 'oat', 'attack': 'apa', 'feature_set': 'rappor', 'block_candidates': 16,
@@ -298,9 +301,33 @@ class StudyPipeline(unittest.TestCase):
         cls.rc |= ms.main(['init', '--results', cls.res, '--source', cls.t_dir, '--baselines'] + m)
         for cmd in ('simulate', 'select', 'score', 'table'):
             cls.rc |= ms.main([cmd] + m)
+        cls.first_scores = pd.concat(pd.read_csv(os.path.join(cls.m_dir, 'scores', ROOT_NAME, 'cells', f), keep_default_na=False)
+                                     for f in sorted(os.listdir(os.path.join(cls.m_dir, 'scores', ROOT_NAME, 'cells'))))
+        # the model trained at epsilon 1 only, added to both finished run directories (run_rappor_study.sh main)
+        cls.rc |= st.main(['extend', '--variants', FIXED_EPS] + t)
+        for cmd in ('simulate', 'train', 'select'):
+            cls.rc |= st.main([cmd] + t)
+        cls.rc |= ms.main(['extend'] + m)
+        for cmd in ('select', 'score', 'table'):
+            cls.rc |= ms.main([cmd] + m)
         cls.cfg, cls.mcfg = st.load_cfg(cls.t_dir), ms.load_cfg(cls.m_dir)
         cls.scores = pd.concat(pd.read_csv(os.path.join(cls.m_dir, 'scores', ROOT_NAME, 'cells', f), keep_default_na=False)
                                for f in sorted(os.listdir(os.path.join(cls.m_dir, 'scores', ROOT_NAME, 'cells'))))
+        # the cross-section models on the held-out runs of a higher-epsilon study (here: the same study)
+        cls.x_dir = os.path.join(cls.res, 'cross_section')
+        x = ['--run-dir', cls.x_dir]
+        cls.rc |= xh.main(['init', '--results', cls.res, '--heldout', cls.m_dir, '--sources', cls.m_dir] + x)
+        for cmd in ('score', 'table'):
+            cls.rc |= xh.main([cmd] + x)
+        # the higher-beta sweep from the MSE run directory, a small grid
+        grid = {'grid': {'betas': [0.1], 'epsilons': [1.0, 1.5], 'splits': [4], 'default_splits': 4,
+                         'default_epsilon': 1.0, 'high_epsilon_beta': 0.05, 'high_epsilons': [1.5]}, 'roots': {}}
+        cls.h_dir = os.path.join(cls.res, 'high_beta')
+        h = ['--run-dir', cls.h_dir, '--processors', '1']
+        cls.rc |= hb.main(['init', '--results', cls.res, '--config', cls._write('grid.json', grid), '--sources', cls.m_dir,
+                           '--baselines'] + h)
+        for cmd in ('simulate', 'score', 'table'):
+            cls.rc |= hb.main([cmd] + h)
 
     @classmethod
     def _write(cls, name, payload):
@@ -316,10 +343,41 @@ class StudyPipeline(unittest.TestCase):
     def test_every_stage_of_both_studies_succeeds(self):
         self.assertEqual(self.rc, 0)
 
+    def test_epsilon_one_model_added_to_finished_run_directories(self):
+        self.assertIn(FIXED_EPS, self.cfg['trained_variants'])
+        self.assertEqual(self.mcfg['mse_models'][FIXED_EPS], ['all_beta'])
+        self.assertTrue(any(k.startswith(FIXED_EPS + '/') for k in self.mcfg['models_sha256']))
+        rows = self.scores[self.scores.model == 'fixed_eps_4f_unscaled']
+        self.assertEqual(set(rows.threshold_rule) & {'fixed_p0.5', 'mse_all_beta'}, {'fixed_p0.5', 'mse_all_beta'})
+        self.assertEqual(len(self.first_scores[self.first_scores.model == 'fixed_eps_4f_unscaled']), 0)
+        # the models that were there before are scored again with the same values
+        key = ['dataset_type', 'epsilon', 'attacker_ratio', 'kind', 'model', 'threshold_rule']
+        old = self.first_scores.sort_values(key).reset_index(drop=True)
+        new = self.scores[self.scores.model != 'fixed_eps_4f_unscaled'].sort_values(key).reset_index(drop=True)
+        pd.testing.assert_frame_equal(old[key + ['f1', 'igr']], new[key + ['f1', 'igr']])
+        self.assertEqual(ms.main(['extend', '--run-dir', self.m_dir]), 0)          # nothing more to add
+
+    def test_cross_section_and_higher_beta_on_rappor(self):
+        x = pd.read_csv(os.path.join(self.x_dir, 'scores', 'mse', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
+        self.assertTrue({'fixed_eps_4f_unscaled', 'fixed_beta_4f_unscaled', 'pooled_beta_4f_unscaled', 'no_defense',
+                         'oracle'} <= set(x.model))
+        self.assertTrue((x.protocol == 'RAPPOR').all())
+        h = pd.read_csv(os.path.join(self.h_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
+        self.assertEqual(set(h.model), {'pooled_beta_4f_unscaled', 'no_defense', 'oracle'})
+        self.assertEqual(sorted(set(h.epsilon.astype(float))), [1.0, 1.5])
+        self.assertFalse({'fiad', 'diffstats'} & set(h.model))
+        hcfg = hb.load_cfg(self.h_dir)
+        self.assertEqual(hcfg['rappor']['variant'], self.cfg['rappor']['variant'])
+        self.assertEqual(hcfg['heldout_baselines'], [])
+        run = next(r for r in hb.plan(hcfg) if float(r['epsilon']) == 1.5)
+        u = st.StudyRun.load(st.run_path(hcfg, run))
+        self.assertAlmostEqual(u.run['epsilon_actual'], 1.5, places=9)       # resolved on demand, outside the grid
+        self.assertEqual(u.run['rappor_variant'], self.cfg['rappor']['variant'])
+
     def test_configuration_records_requested_and_achieved_epsilon(self):
         for cfg in (self.cfg, self.mcfg):
             block = cfg['rappor']
-            self.assertEqual(block['variant'], 'F4')
+            self.assertEqual(block['variant'], fo_config.RAPPOR_DEFAULT_VARIANT)
             self.assertEqual(block['fixed'], {'d': 256, 'B': 128, 'h': 2, 'C': 8, 'f': 0.5})
             self.assertEqual([s['epsilon_requested'] for s in block['settings']], [1.0, 2.0])
             for s in block['settings']:
@@ -334,7 +392,7 @@ class StudyPipeline(unittest.TestCase):
             self.assertEqual(record['epsilon_requested'], float(run['epsilon']))
             self.assertAlmostEqual(u.run['epsilon_actual'], float(run['epsilon']), places=9)
             self.assertAlmostEqual(record['p'], rappor.setting(run['epsilon']).config.p, places=12)
-            self.assertEqual(u.run['rappor_variant'], 'F4')
+            self.assertEqual(u.run['rappor_variant'], fo_config.RAPPOR_DEFAULT_VARIANT)
             self.assertEqual((u.A, u.B), (1.0, 0.0))
             self.assertEqual(u.targets['values'].shape, (N, 10))
             self.assertEqual(u.feats.shape, (N, 4))

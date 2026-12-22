@@ -15,20 +15,13 @@
 #   figures   eight figures, PNG and PDF -> results/figures/frequency_oracle/<RUN_NAME>
 #
 # Needs the stage 1 runs: bash scripts/frequency_oracles/run_rappor_validation.sh run
-# Env: PY (Python of the project's Miniconda environment; found automatically), RUN_NAME (default
+# Env: PY (Python of the project's conda environment; found by scripts/python_env.sh), RUN_NAME (default
 #      rappor_correction), STAGE1_NAME (default rappor_validation), PROCESSES (default 4),
 #      ARGS (further flags of the validation, e.g. ARGS="--retention-draws 40 --seed 7").
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-if [[ -z ${PY:-} ]]; then
-  for candidate in "${CONDA_BASE:-/home/boby/miniconda3}/envs/attacker-detector/bin/python" \
-                   "$HOME/miniconda3/envs/attacker-detector/bin/python" \
-                   "$HOME/miniconda3/envs/ldp-attacker-detector/bin/python"; do
-    [[ -x $candidate ]] && { PY=$candidate; break; }
-  done
-fi
-[[ -n ${PY:-} && -x $PY ]] || { echo "No project Miniconda environment found; set PY to its python." >&2; exit 1; }
+source scripts/python_env.sh
 
 RUN_NAME=${RUN_NAME:-rappor_correction}
 STAGE1_DIR=results/${STAGE1_NAME:-rappor_validation}

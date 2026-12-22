@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-simulation and cross-section study on the main one-at-a-time design (lab server). Two parts, each a
+# Re-simulation and cross-section study on the main one-at-a-time design. Two parts, each a
 # threshold and scaling study (simulate, train) followed by an MSE threshold study (cut-offs, scoring) on it.
 # Every setting is on the command lines below; no configuration file.
 #

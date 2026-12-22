@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reference-beta ("beta-fixed") variant of the frequency-oracle FT-Transformer, on the lab server.
+# Reference-beta ("beta-fixed") variant of the frequency-oracle FT-Transformer.
 # Method: attacker_detector/reference_beta.py. Train and validate only on complete runs at one attacker
 # share (source beta), pick one threshold on validation F1 re-weighted to that share, freeze it, and test
 # on the unchanged held-out runs (every share of the sweep), with F1 and IGR.
@@ -55,8 +55,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 JOBS=${JOBS:-6}
 SHARDS=${SHARDS:-16}
 PROC=${PROC:-4}
@@ -278,8 +277,7 @@ stage_pack () {
   [[ -z $files ]] && { say "pack: nothing to pack"; return 1; }
   # shellcheck disable=SC2086
   tar czf results/beta_fixed_results.tar.gz $files $LOGS/*.log
-  say "pack: results/beta_fixed_results.tar.gz ($(du -h results/beta_fixed_results.tar.gz | cut -f1)) -- on your machine:"
-  say "  scp <server>:$(pwd)/results/beta_fixed_results.tar.gz results/ && tar xzf results/beta_fixed_results.tar.gz"
+  say "pack: results/beta_fixed_results.tar.gz ($(du -h results/beta_fixed_results.tar.gz | cut -f1))"
   say "  python scripts/plots/make_beta_fixed_figures.py"
 }
 

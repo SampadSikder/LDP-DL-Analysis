@@ -40,7 +40,7 @@ removal and Diffstats.
 
 Bloom-filter RAPPOR (roots rappor_*): a run is simulated by generation/rappor_simulate.py with the native
 parameters of its epsilon (protocols/rappor.settings), the four features come from the target-block estimator
---rappor-variant (F4 by default), and the removal metrics use the least-squares frequency decoder. The requested
+--rappor-variant (F5 by default), and the removal metrics use the least-squares frequency decoder. The requested
 and the achieved epsilon are stored in study_config.json, in every simulated run and in every scored row.
 
 Everything is written below one new run directory; existing result folders are only read.

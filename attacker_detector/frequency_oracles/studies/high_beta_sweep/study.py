@@ -11,7 +11,9 @@ the question is how they and the baselines behave with a fixed larger attacker s
 
 Sources (config JSON, scripts/threshold_scaling_study/high_beta_sweep.json): per root (attack, protocols) the MSE
 threshold study run directory that holds its models and thresholds, and the design the new grid takes its
-users, datasets and seeds from. A source that is not finished yet (the OLH-User run) only delays the score stage
+users, datasets and seeds from. --sources replaces the roots of the JSON (its grid is kept): every root of the given
+MSE run directories, with the design it was simulated from (Bloom-filter RAPPOR: scripts/frequency_oracles/
+run_rappor_study.sh high_beta, its target block taken from the source, no baselines). A source that is not finished yet (the OLH-User run) only delays the score stage
 of its roots: simulate needs no model.
 
 Seeds: the held-out replicate of every point is 1, as in the main designs, so a point the main grid has (beta 0.10
@@ -80,6 +82,27 @@ def cmd_init(args):
     if os.path.commonpath([os.path.abspath(run_dir), results]) != results:
         raise SystemExit(f'the run directory must be below {results}')
     spec = st._read(args.config)
+    rappor_block = None
+    if args.sources:
+        spec, rappor_block = {'grid': spec['grid'], 'roots': {}}, []
+        for s in args.sources:
+            m = ms.load_cfg(os.path.abspath(s.rstrip('/')))
+            for name, rc in m['roots'].items():
+                if name in spec['roots']:
+                    raise SystemExit(f'init: root {name} is in two sources')
+                dirs = {os.path.dirname(p) for p in rc['design'].values()}
+                if len(dirs) != 1:
+                    raise SystemExit(f'init: the designs of {name} lie in {len(dirs)} folders')
+                spec['roots'][name] = {'attack': rc['attack'], 'protocols': list(rc['protocols']), 'mse_run_dir': s.rstrip('/'),
+                                       'base_design_dir': dirs.pop()}
+            if m.get('rappor'):
+                rappor_block.append(m['rappor'])
+        if len({json.dumps(b, sort_keys=True) for b in rappor_block}) > 1:
+            raise SystemExit('init: the sources use different RAPPOR feature settings')
+        rappor_block = rappor_block[0] if rappor_block else None
+        if rappor_block and args.baselines:
+            raise SystemExit('init: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports; pass --baselines '
+                             'without a value')
     os.makedirs(os.path.join(run_dir, 'designs'))
     roots = {}
     for name, rc in spec['roots'].items():
@@ -99,7 +122,9 @@ def cmd_init(args):
            'command': ' '.join(sys.argv), 'results': results, 'grid': spec['grid'], 'roots': roots,
            'variants': list(VARIANTS), 'heldout_baselines': list(args.baselines),
            # st.plan reads these; only held-out runs are used here
-           'trained_variants': {}, 'pooled_all_beta_calibration': False, 'base_seed': 42}
+           'trained_variants': {}, 'pooled_all_beta_calibration': False, 'base_seed': 42,
+           # the target block and fixed parameters of the source's RAPPOR models (st.plan reads the variant)
+           **({'rappor': rappor_block} if rappor_block else {})}
     for k in ('simulated_runs', 'scores', 'logs'):
         os.makedirs(os.path.join(run_dir, k))
     refbeta._write_json(os.path.join(run_dir, MARKER), cfg)
@@ -226,6 +251,8 @@ def main(argv=None):
     ap.add_argument('cmd', choices=['init', 'plan', 'simulate', 'score', 'table'])
     ap.add_argument('--run-dir', required=True)
     ap.add_argument('--config', default=CONFIG, help='init: roots, sources and grid')
+    ap.add_argument('--sources', nargs='+', help='init: MSE threshold study run directories; their roots replace the '
+                                                 "config's roots (the config's grid is kept)")
     ap.add_argument('--results', default=os.path.join(ROOT, 'results'), help='init: the run directory must be below it')
     ap.add_argument('--baselines', nargs='*', default=['diffstats', 'fiad'], choices=['diffstats', 'fiad'])
     ap.add_argument('--shard', type=int, default=0)

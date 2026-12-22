@@ -205,6 +205,56 @@ def _model_key(variant, root, kind, dataset, protocol):
     return f'{variant}/{root}/{kind}/{st.cell(dataset, protocol, kind)}'
 
 
+def verify_models(src, variants):
+    """({model key: sha256}, problems) of every model of `variants` in the source study: finished, its checkpoint
+    the one its variant.json names, its scaler and thresholds there."""
+    models, problems = {}, []
+    for variant in variants:
+        for root, rc in src['roots'].items():
+            for P in rc['protocols']:
+                for D in st.DATASETS:
+                    for kind in ('in_dist', 'cross'):
+                        if not st.in_scope(src['trained_variants'][variant], P, D, kind):
+                            continue
+                        d = st.variant_dir(src, variant, root, kind, D, P)
+                        vpath = os.path.join(d, 'variant.json')
+                        if not os.path.exists(vpath) or st._read(vpath).get('status') != 'complete':
+                            problems.append(f'{d}: model not finished')
+                            continue
+                        sha = refbeta.file_sha256(os.path.join(d, 'model.pt'))
+                        if sha != st._read(vpath).get('model_sha256'):
+                            problems.append(f'{d}/model.pt is not the checkpoint of its variant.json')
+                        for name in ('scaler.json', 'threshold.json', 'threshold_utility.json'):
+                            if not os.path.exists(os.path.join(d, name)):
+                                problems.append(f'missing {d}/{name}')
+                        models[_model_key(variant, root, kind, D, P)] = sha
+    return models, problems
+
+
+def cmd_extend(args):
+    """Add to an existing run directory the models of MSE_MODELS that its source study has trained since init
+    (e.g. the model trained at epsilon 1 only). Only study_config.json changes; select then writes only the missing
+    thresholds and score and table redo every cell."""
+    cfg = load_cfg(args.run_dir)
+    src = source_cfg(cfg)
+    have = cfg.setdefault('mse_models', {})
+    new = {v: c for v, c in MSE_MODELS.items() if v in src['trained_variants'] and v not in have}
+    if not new:
+        say(f'extend: nothing to add; {args.run_dir} has {list(have)}')
+        return 0
+    models, problems = verify_models(src, new)
+    if problems:
+        raise SystemExit('extend: nothing was changed.\n  ' + '\n  '.join(problems[:40]))
+    have.update(new)
+    cfg['models_sha256'].update(models)
+    cfg['variants_not_in_source'] = [v for v in MSE_MODELS if v not in have]
+    cfg.setdefault('extensions', []).append({'added': time.strftime('%F %T'), 'git': st._git(), 'variants': list(new),
+                                             'command': ' '.join(sys.argv)})
+    refbeta._write_json(os.path.join(args.run_dir, MARKER), {k: v for k, v in cfg.items() if k != 'run_dir'})
+    say(f'extend: added {list(new)} ({len(models)} models verified); run select, score and table next')
+    return 0
+
+
 def cmd_init(args):
     """Create the run directory (refused if it exists) after checking that the source study holds every model
     this study needs."""
@@ -227,23 +277,8 @@ def cmd_init(args):
                               'fixed_eps__four_features_unscaled'}:
         problems.append(f'{source} has no four-feature unscaled variant; add one there first (scripts/'
                         f'run_threshold_scaling_study.sh extend ...)')
-    for variant in mse_models:
-        for root, rc in src['roots'].items():
-            for P in rc['protocols']:
-                for D in st.DATASETS:
-                    for kind in ('in_dist', 'cross'):
-                        d = st.variant_dir(src, variant, root, kind, D, P)
-                        vpath = os.path.join(d, 'variant.json')
-                        if not os.path.exists(vpath) or st._read(vpath).get('status') != 'complete':
-                            problems.append(f'{d}: model not finished')
-                            continue
-                        sha = refbeta.file_sha256(os.path.join(d, 'model.pt'))
-                        if sha != st._read(vpath).get('model_sha256'):
-                            problems.append(f'{d}/model.pt is not the checkpoint of its variant.json')
-                        for name in ('scaler.json', 'threshold.json', 'threshold_utility.json'):
-                            if not os.path.exists(os.path.join(d, name)):
-                                problems.append(f'missing {d}/{name}')
-                        models[_model_key(variant, root, kind, D, P)] = sha
+    models, found = verify_models(src, mse_models)
+    problems += found
     for root, rc in src['roots'].items():
         for P, dpath in rc['design'].items():
             if not os.path.exists(dpath):
@@ -538,7 +573,7 @@ def cmd_score(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('cmd', choices=['init', 'plan', 'simulate', 'select', 'score', 'table'])
+    ap.add_argument('cmd', choices=['init', 'extend', 'plan', 'simulate', 'select', 'score', 'table'])
     ap.add_argument('--run-dir', required=True)
     ap.add_argument('--source', help='init: finished run directory of the threshold and scaling study (read only)')
     ap.add_argument('--results', default=os.path.join(ROOT, 'results'), help='init: the run directory must be below it')
@@ -555,7 +590,8 @@ def main(argv=None):
     if args.cmd == 'table':
         from attacker_detector.frequency_oracles.studies.mse_threshold.table import build
         return build(load_cfg(args.run_dir))
-    return {'plan': cmd_plan, 'simulate': cmd_simulate, 'select': cmd_select, 'score': cmd_score}[args.cmd](args)
+    return {'extend': cmd_extend, 'plan': cmd_plan, 'simulate': cmd_simulate, 'select': cmd_select,
+            'score': cmd_score}[args.cmd](args)
 
 
 if __name__ == '__main__':

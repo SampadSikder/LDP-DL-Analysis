@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Higher-epsilon study (lab server): the MSE threshold study at epsilon 1, 2, 4, 6. The main models were trained at
+# Higher-epsilon study: the MSE threshold study at epsilon 1, 2, 4, 6. The main models were trained at
 # epsilon <= 1, so both models are trained here on the higher-epsilon design.
 #
 #   roots (scripts/threshold_scaling_study/high_eps.json; designs in reference/designs/<root>/), each attack:

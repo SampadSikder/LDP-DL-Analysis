@@ -83,10 +83,11 @@ bash scripts/frequency_oracles/igr/run_igr_server.sh wsp collect figures pack
 - `wsp` scores the WSP Stage-1 checkpoints (seeds 42–44) and the edited, fine-tune and random checkpoints.
 - It uses the cached users of the cells the WSP runs test on: OUE on zipf, emoji and fire, and OLH-Server on fire, all on `oat_b015_mga-a_n500k_v3f`. So no new simulation or FIAD run is needed.
 
-## On your machine
+## Figures from a copied run
+
+Unpack `results/igr_results.tar.gz` (from the `pack` stage) in the repository root, then:
 
 ```bash
-scp <server>:/home/boby/lab-work/LDP-DL-Analysis/results/igr_results.tar.gz . && tar xzf igr_results.tar.gz
 python scripts/frequency_oracles/igr/igr_figures.py      # redraw from results/*/igr/igr_runs.csv
 ```
 

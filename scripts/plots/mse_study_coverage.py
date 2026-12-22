@@ -20,8 +20,8 @@ Status of an expected result:
   Missing experiment                         no scored run on this machine
   Unsupported method/protocol combination    cannot exist (HST-Server has no APA)
   Incompatible evaluation population         scored only on a separate simulation of the same held-out runs (same users,
-                                             targets and seed, other perturbation noise); drawn, labelled
-                                             "separate simulation", never averaged with the other population
+                                             targets and seed, other perturbation noise); drawn without a mark,
+                                             never averaged with the other population
 """
 import glob
 import os
@@ -61,9 +61,9 @@ for _b in [0.05] + D.HIGH_BETAS:
 STATUSES = ['Available', 'Available but excluded by plotting logic', 'Missing experiment',
             'Unsupported method/protocol combination', 'Incompatible evaluation population']
 A, X, M, U, I = STATUSES
-LAUNCH = {'olh_user': 'bash scripts/run_mse_study_missing.sh olh_user', 'fiad_r8': 'bash scripts/run_mse_study_missing.sh fiad_r8', 'high_beta': 'bash scripts/run_mse_study_missing.sh high_beta',
-          'high_eps_fiad': 'bash scripts/run_mse_study_missing.sh high_eps_fiad   # optional',
-          'exact_fiad': 'bash scripts/run_mse_study_missing.sh exact_fiad   # optional'}
+LAUNCH = {'olh_user': 'bash scripts/frequency_oracles/run_mse_study_missing.sh olh_user', 'fiad_r8': 'bash scripts/frequency_oracles/run_mse_study_missing.sh fiad_r8', 'high_beta': 'bash scripts/frequency_oracles/run_mse_study_missing.sh high_beta',
+          'high_eps_fiad': 'bash scripts/frequency_oracles/run_mse_study_missing.sh high_eps_fiad   # optional',
+          'exact_fiad': 'bash scripts/frequency_oracles/run_mse_study_missing.sh exact_fiad   # optional'}
 
 
 def _plotted(cat, cfg):
@@ -74,7 +74,7 @@ def _plotted(cat, cfg):
 REASON = {
     '': '',
     'unsupported': 'the generator has no APA for HST-Server (it always produces MGA-A reports)',
-    'high_beta_not_here': 'results/high_beta_sweep is not on this machine (the sweep ran, or has to run, on the lab server)',
+    'high_beta_not_here': 'results/high_beta_sweep is not on this machine',
     'high_beta_not_scored': ('results/high_beta_sweep holds no scored run of this pair: its held-out runs were simulated before '
                              'the models were there (the sweep scores a root once its MSE run is finished); running the '
                              'sweep again scores them without simulating again'),
@@ -88,15 +88,26 @@ REASON = {
     'fiad_eps_sweep_only': ('FIAD was flagged on the ε-sweep held-out runs only (baselines_only_at in high_eps.json), not on the '
                             'β and r′ sweeps'),
     'fiad_separate_simulation': ('FIAD was flagged later on a new simulation of these held-out runs (the stored runs keep no report '
-                                 'matrix): same users, targets and seed, other perturbation noise. Drawn, labelled "separate simulation"'),
+                                 'matrix): same users, targets and seed, other perturbation noise. Drawn without a mark'),
     'model_separate_simulation': ('scored on the earlier simulation of the same held-out runs (same users, targets and seed, other '
-                                  'perturbation noise) than the model of this category. Drawn, labelled "separate simulation"'),
+                                  'perturbation noise) than the model of this category. Drawn without a mark'),
     'no_scored_run': 'no scored run found in any run directory on this machine',
+    'no_baselines': 'FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports',
+    'infeasible_epsilon': 'ε = 6 is above the bound Bloom-filter RAPPOR reaches with f = 0.5 and h = 2 (4.39); not run',
+    'rappor_f5_pending': ('the Bloom-filter RAPPOR run of the main design with target block F5 '
+                          '(results/rappor_f5_mse_threshold_study, with the model trained at ε = 1 only) is not on this '
+                          'machine'),
+    'rappor_xsec_pending': ('the RAPPOR models of the main design on its higher-ε held-out runs '
+                            '(results/rappor_f5_cross_section_high_eps) are not on this machine'),
+    'rappor_high_beta_pending': 'the RAPPOR higher-β sweep (results/rappor_f5_high_beta_sweep) is not on this machine',
     'metric_not_stored': 'the metric is not stored for this run',
 }
 CMD = {'high_beta_not_here': LAUNCH['high_beta'], 'high_beta_not_scored': LAUNCH['high_beta'],'olh_user_models_gone': LAUNCH['olh_user'], 'no_figure_olh_user': LAUNCH['olh_user'],
        'fiad_eps_sweep_only': LAUNCH['high_eps_fiad'], 'fiad_separate_simulation': LAUNCH['exact_fiad'],
-       'model_separate_simulation': LAUNCH['exact_fiad']}
+       'model_separate_simulation': LAUNCH['exact_fiad'],
+       'rappor_f5_pending': 'bash scripts/frequency_oracles/run_rappor_study.sh main',
+       'rappor_xsec_pending': 'bash scripts/frequency_oracles/run_rappor_study.sh cross_section_high_eps',
+       'rappor_high_beta_pending': 'bash scripts/frequency_oracles/run_rappor_study.sh high_beta'}
 
 
 def _explain(cat, attack, protocol, method, status, cfg, primary_missing):
@@ -104,7 +115,20 @@ def _explain(cat, attack, protocol, method, status, cfg, primary_missing):
     if status == A:
         return ''
     if status == U:
+        if protocol in D.NO_BASELINES and method in D.BASELINES:
+            return 'no_baselines'
+        if (protocol, round(float(cfg[0]), 6)) in D.INFEASIBLE:
+            return 'infeasible_epsilon'
         return 'unsupported'
+    if protocol == 'RAPPOR' and status in (M, X):
+        if cat.startswith('high_beta'):
+            if status == M:
+                return 'rappor_high_beta_pending'
+        elif cat.endswith('_high_eps'):
+            if status == M or primary_missing:
+                return 'rappor_xsec_pending'
+        elif cat != 'high_eps' and (status == M or primary_missing):
+            return 'rappor_f5_pending'
     if cat.startswith('high_beta'):
         return 'high_beta_not_scored' if os.path.isdir(D.HIGH_BETA_RUN) else 'high_beta_not_here'
     if status == X and not _plotted(cat, cfg):
@@ -133,6 +157,8 @@ def coverage(raw, views):
         prim = set(zip(v.attack[v.variant == cd['primary']], v.protocol[v.variant == cd['primary']])) if len(v) else set()
         for a in D.ATTACKS:
             for P in D.ALL_PROTOCOLS:
+                if not D.in_scope(cat, P):
+                    continue
                 for ds in D.DATASETS:
                     for kind in D.KINDS:
                         for method in cd['models'] + D.BASELINES + D.REFERENCES:
@@ -143,7 +169,8 @@ def coverage(raw, views):
                                 key = (a, P, ds, k_kind, method, round(e, 6), round(b, 6), s)
                                 row = have.get(key)
                                 plotted = _plotted(cat, cfg)
-                                if (a, P) in D.UNSUPPORTED:
+                                if ((a, P) in D.UNSUPPORTED or (P in D.NO_BASELINES and role == 'baseline')
+                                        or (P, round(e, 6)) in D.INFEASIBLE):
                                     status = U
                                 elif row is not None:
                                     status = X if not plotted else A if row['pop'] == 'identical' else I
@@ -267,6 +294,13 @@ def audit(raw, views, out):
                       f1_mean=float(ds.f1_mean_abs_diff.mean()) if len(ds) else 0.0,
                       f1_max=float(ds.f1_max_abs_diff.max()) if len(ds) else 0.0,
                       igr_mean=float(ds.igr_mean_abs_diff.mean()) if len(ds) else 0.0)
+    inc = cov[(cov.metric == 'f1') & (cov.status == I)]
+    population['incompatible_text'] = (
+        'Results still on another simulation than the model they are drawn with: '
+        + '; '.join(f'{TITLE[c]}, {", ".join(sorted(g.method.unique()))} of {_pairs_text(sorted(set(zip(g.attack, g.protocol))))} '
+                    f'({len(g):,} runs)' for c, g in inc.groupby('category', sort=False))
+        + ' (see `tables/missing_experiments.csv`).' if len(inc) else
+        'No result is drawn with a model of another simulation of its held-out runs.')
     # summary tables (one count per run and method: the F1 rows)
     one = cov[cov.metric == 'f1']
     cats = [c for c in D.CATEGORIES if (one.category == c).any()]
@@ -282,10 +316,12 @@ def audit(raw, views, out):
         for P in D.ALL_PROTOCOLS:
             got = [a for a in D.ATTACKS if (a, P) in have]
             want = [a for a in D.ATTACKS if (a, P) not in D.UNSUPPORTED]
-            cells.append('✓' if got == want else '–' if not got else ' + '.join(S.ATTACK_LABEL[a] for a in got) + ' only')
+            cells.append('not run' if not D.in_scope(c, P) else '✓' if got == want else '–' if not got
+                         else ' + '.join(S.ATTACK_LABEL[a] for a in got) + ' only')
         prows.append([TITLE[c]] + cells)
     summary += _md(['Category'] + [S.PROTOCOL_LABEL[P] for P in D.ALL_PROTOCOLS], prows)
-    summary += '\nHST-Server has MGA-A only (the generator has no APA for it), so "✓" there means MGA-A.\n'
+    summary += ('\nHST-Server has MGA-A only (the generator has no APA for it), so "✓" there means MGA-A. Bloom-filter RAPPOR '
+                '(target block F5) has no FIAD and Diffstats and no ε = 6.\n')
     # the README's list of gaps
     lines = []
     for (status, reason, cmd), g in mis.groupby(['status', 'reason', 'launch_command'], sort=False):
@@ -360,8 +396,9 @@ def verify(raw, views, aud, manifest, out):
     # 1 baseline figures: one model of ours with the MSE threshold, both baselines, both references
     bad = [f for f, m in base.items() if len(m & models) != 1 or not all('MSE' in x for x in m & models)]
     check('every baseline/ figure holds exactly one model of ours, with the MSE threshold', not bad, '; '.join(bad[:5]))
-    no_d = [f for f, m in base.items() if 'Diffstats' not in m]
-    no_f = [f for f, m in base.items() if 'FIAD' not in m]
+    nob = lambda f: any(f.endswith(f'_{P}.png') or f'_{P}_b' in f for P in D.NO_BASELINES)     # protocols without baselines
+    no_d = [f for f, m in base.items() if 'Diffstats' not in m and not nob(f)]
+    no_f = [f for f, m in base.items() if 'FIAD' not in m and not nob(f)]
     check(f'Diffstats curve in every baseline/ figure ({len(base) - len(no_d)}/{len(base)})', not no_d, '; '.join(no_d[:5]))
     check(f'FIAD curve in every baseline/ figure ({len(base) - len(no_f)}/{len(base)})', not no_f, '; '.join(no_f[:5]))
     no_r = [f for f, m in base.items() if not {'No removal', 'Perfect removal'} <= m]
@@ -383,7 +420,7 @@ def verify(raw, views, aud, manifest, out):
         have = set(D.pairs(v, [cd['primary']]))
         for a in D.ATTACKS:
             for P in D.ALL_PROTOCOLS:
-                if (a, P) in D.UNSUPPORTED:
+                if (a, P) in D.UNSUPPORTED or not D.in_scope(cat, P):
                     continue
                 files = [FOLDER[cat].format(kind=k) + f'{c}/{a}_{P}.png' for k in D.KINDS for c in ('baseline', 'versions')]
                 present = all(f in by for f in files)

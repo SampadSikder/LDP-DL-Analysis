@@ -15,10 +15,12 @@
 #
 # Env: PY, GPUS (default "2"), JOBS (default 4), SHARDS (default 8), PROC (default 4), RUN_NAME (default
 #      high_beta_sweep). FIAD makes simulate long (about 35 h at SHARDS=8; SHARDS=16 halves it if the CPUs are free).
+#      SOURCE_DIRS (MSE run directories whose roots replace those of the config; init only), BASELINES (init: the
+#      baselines flagged on every run, default "diffstats fiad"; BASELINES="" for Bloom-filter RAPPOR, see
+#      scripts/frequency_oracles/run_rappor_study.sh high_beta).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 GPUS=${GPUS-2}
 JOBS=${JOBS:-4}
 SHARDS=${SHARDS:-8}
@@ -44,10 +46,11 @@ shards () {   # $1 = stage, $2 = processes, $3 = gpu|cpu
 }
 
 if [[ ! -f $RUN_DIR/study_config.json ]]; then
-  study init || exit 1
+  # shellcheck disable=SC2086
+  study init ${SOURCE_DIRS:+--sources $SOURCE_DIRS} ${BASELINES+--baselines $BASELINES} || exit 1
 fi
 study plan
-say "simulate: $SHARDS shards x $PROC threads, Diffstats and FIAD on every run (logs: $RUN_DIR/logs/simulate_shard*.log)"
+say "simulate: $SHARDS shards x $PROC threads, the baselines of init on every run (logs: $RUN_DIR/logs/simulate_shard*.log)"
 shards simulate "$SHARDS" cpu || { say "simulate: some runs failed; run the script again (finished runs are skipped)"; exit 1; }
 say "simulate: $(find "$RUN_DIR/simulated_runs" -name '*.npz' ! -name '*.tmp.npz' | wc -l) runs stored"
 say "score: the pooled-beta model on every root whose MSE run is finished"
@@ -56,4 +59,4 @@ grep -h "models not there yet" "$RUN_DIR"/logs/score_shard*.log | sort -u
 study table
 tar czf "$RUN_DIR.tar.gz.tmp" -C results --exclude="$(basename "$RUN_DIR")/simulated_runs" "$(basename "$RUN_DIR")" \
   && mv "$RUN_DIR.tar.gz.tmp" "$RUN_DIR.tar.gz"
-say "pack: $RUN_DIR.tar.gz -- on your machine: scp <server>:$(pwd)/$RUN_DIR.tar.gz results/ && tar xzf results/$(basename "$RUN_DIR").tar.gz -C results"
+say "pack: $RUN_DIR.tar.gz"

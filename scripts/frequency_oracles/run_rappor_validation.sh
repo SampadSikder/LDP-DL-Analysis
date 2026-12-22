@@ -12,20 +12,13 @@
 #             genuine-only run and the MGA-A and APA runs at beta = 0.05, 0.10, 0.20 -> results/<RUN_NAME>
 #   figures   five figures, PNG and PDF -> results/figures/frequency_oracle/<RUN_NAME>
 #
-# Env: PY (Python of the project's Miniconda environment; found automatically), RUN_NAME (default
+# Env: PY (Python of the project's conda environment; found by scripts/python_env.sh), RUN_NAME (default
 #      rappor_validation), PROCESSES (default 4), SAVE_RUNS (all | first | none; default all, about 200 MB),
 #      ARGS (further flags of the validation, e.g. ARGS="--bloom-bits 256 --hashes 4 --seed 7").
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-if [[ -z ${PY:-} ]]; then
-  for candidate in "${CONDA_BASE:-/home/boby/miniconda3}/envs/attacker-detector/bin/python" \
-                   "$HOME/miniconda3/envs/attacker-detector/bin/python" \
-                   "$HOME/miniconda3/envs/ldp-attacker-detector/bin/python"; do
-    [[ -x $candidate ]] && { PY=$candidate; break; }
-  done
-fi
-[[ -n ${PY:-} && -x $PY ]] || { echo "No project Miniconda environment found; set PY to its python." >&2; exit 1; }
+source scripts/python_env.sh
 
 RUN_NAME=${RUN_NAME:-rappor_validation}
 RUN_DIR=results/$RUN_NAME

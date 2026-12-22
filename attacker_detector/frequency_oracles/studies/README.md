@@ -1,7 +1,7 @@
 # Studies of the frequency oracles
 
 One folder per study. A driver is run as a module (`python -m attacker_detector.frequency_oracles.studies.<study>.study <stage> --run-dir ...`);
-the launchers in `scripts/frequency_oracles/` run the stages in order on the lab server.
+the launchers in `scripts/frequency_oracles/` run the stages in order.
 
 | Folder | Files | What it does | Launcher |
 |---|---|---|---|

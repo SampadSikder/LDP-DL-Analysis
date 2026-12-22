@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The experiments the MSE threshold and scaling study figures still lack (lab server). One part per gap of
+# The experiments the MSE threshold and scaling study figures still lack. One part per gap of
 # results/figures/frequency_oracle/mse_threshold_scaling_study/tables/missing_experiments.csv; each part runs only
 # what is missing, in the foreground, and is continued by running it again (finished runs, models and cells are
 # skipped). Nothing that is finished is simulated, trained or scored again.
@@ -39,7 +39,7 @@
 #                  -> results/oue_olh_server_resim_mse_threshold_study.tar.gz, results/cross_section_high_eps_resim_oue.tar.gz
 #   resim_high_eps step 3 of exact_fiad alone (GPU, minutes) -> results/cross_section_high_eps_resim_oue.tar.gz
 #
-# After a part: copy its tarball(s) to results/ on your machine, unpack with `tar xzf <file> -C results`, and run
+# After a part: unpack its tarball(s) into results/ with `tar xzf <file> -C results`, and run
 # `python scripts/plots/make_mse_study_figures.py`.
 #
 # Env (passed on): PY, GPUS (default "2"), JOBS, SHARDS (default 8), PROC, SKIP_TESTS=1.
@@ -50,7 +50,7 @@ say () { echo "[$(date '+%F %T')] $*"; }
 pack () {   # $1 = tarball, $2... = paths under results/
   local out=$1; shift
   tar czf "$out.tmp" -C results "$@" && mv "$out.tmp" "$out" || return 1
-  say "pack: $out ($(du -h "$out" | cut -f1)) -- on your machine: scp <server>:$(pwd)/$out results/ && tar xzf $out -C results"
+  say "pack: $out ($(du -h "$out" | cut -f1))"
 }
 FB=fixed_beta__four_features_unscaled
 PB=pooled_beta__four_features_unscaled
@@ -87,7 +87,7 @@ for p in "$@"; do
       out=results/threshold_and_scaling_study_baseline_runs_shuffled.tar.gz
       tar czf "$out.tmp" -C "$T" --transform 's,^,threshold_and_scaling_study/,' baseline_runs_shuffled && mv "$out.tmp" "$out" \
         || { say "fiad_r8: pack failed"; exit 1; }
-      say "pack: $out ($(du -h "$out" | cut -f1)) -- on your machine: scp <server>:$(pwd)/$out results/ && tar xzf $out -C results" ;;
+      say "pack: $out ($(du -h "$out" | cut -f1))" ;;
     high_beta)   # finished runs and cells are skipped: a sweep simulated before a root's models existed is only scored
       bash scripts/frequency_oracles/run_high_beta_study.sh || { say "high_beta: the sweep did not finish; run this part again"; exit 1; }
       say "high_beta: done -- copy results/high_beta_sweep.tar.gz" ;;

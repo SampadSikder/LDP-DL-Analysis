@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Threshold and scaling study on the lab server (method: attacker_detector/frequency_oracles/studies/threshold_scaling/study.py).
+# Threshold and scaling study (method: attacker_detector/frequency_oracles/studies/threshold_scaling/study.py).
 #   1. pooled-beta checkpoints (reused) with a utility-selected threshold
 #   2. fixed beta: four features (control), three features, three features without per-run median/IQR,
 #      four features without per-run median/IQR (excess_share kept)
@@ -55,14 +55,13 @@
 #      fiad stage: FIAD_SPLITS (only these r'), FIAD_METHODS (default "fiad diffstats"), FIAD_ONLY_MISSING=1 (skip runs
 #      whose stored run already has the methods), FIAD_DIR (folder of the run directory, default baseline_runs).
 #      RAPPOR roots (rappor_mga-a, rappor_apa, rappor_eps_1_2_4_mga-a, rappor_eps_1_2_4_apa; launcher
-#      scripts/frequency_oracles/run_rappor_study.sh): RAPPOR_VARIANT (F4 default, F5, F6, F7), RAPPOR_FOLDS
+#      scripts/frequency_oracles/run_rappor_study.sh): RAPPOR_VARIANT (F5 default, F4, F6, F7), RAPPOR_FOLDS
 #      (cross-fitted features, default 0), BASELINES="" (FIAD and Diffstats are not defined on RAPPOR reports).
 #      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/frequency_oracles/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 GPUS=${GPUS-2}                       # GPUS= (empty) runs on the CPU
 JOBS=${JOBS:-4}
 SHARDS=${SHARDS:-8}
@@ -184,8 +183,7 @@ stage_fiad () {
 stage_pack () {
   tar czf "$TARBALL.tmp" -C "$RES" --exclude="$(basename "$RUN_DIR")/simulated_runs" "$(basename "$RUN_DIR")" \
     && mv "$TARBALL.tmp" "$TARBALL" || return 1
-  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1)) -- on your machine, from the repository root:"
-  say "  scp <server>:$(cd "$RES" && pwd)/$(basename "$TARBALL") results/ && tar xzf results/$(basename "$TARBALL") -C results"
+  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
 }
 
 echo "=== run_threshold_scaling_study.sh ${STAGES[*]}  run directory: $RUN_DIR"

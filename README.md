@@ -505,7 +505,7 @@ Each method writes the following files to `-o/<method>/`:
 ## Studies
 
 Each study has a driver in `attacker_detector/frequency_oracles/studies/<study>/` and a launcher in
-`scripts/frequency_oracles/` that runs its stages in order on the lab server. Launchers run in the foreground and
+`scripts/frequency_oracles/` that runs its stages in order. Launchers run in the foreground and
 print their progress; the header of each launcher lists its stages and settings.
 
 | Study | Driver (`attacker_detector/frequency_oracles/`) | Launcher (`scripts/frequency_oracles/`) |
@@ -546,11 +546,13 @@ VARIANT=F5 bash scripts/frequency_oracles/run_rappor_study.sh main
 
 The detector is the four-feature FT-Transformer of the other oracles, trained at one attacker share and on every
 share, each with the fixed and the MSE-selected threshold. `VARIANT` selects how the target block behind
-`block_projection` and `block_overlap` is estimated (`F4` background-centred second moment, the default; `F5`
-compatibility-corrected moment; `F6` marginal weights alone; `F7` covariance). Every dataset is restricted to
-the first 256 items. FIAD and Diffstats are not defined on RAPPOR reports. Outputs:
-`results/rappor_epsilon_validation/`, `results/rappor_threshold_study/`, `results/rappor_mse_threshold_study/`,
-`results/rappor_eps_1_2_4_threshold_study/`, `results/rappor_eps_1_2_4_mse_threshold_study/`.
+`block_projection` and `block_overlap` is estimated (`F5` compatibility-corrected moment, the default; `F4`
+background-centred second moment; `F6` marginal weights alone; `F7` covariance). F4 fails on Zipf at ε = 4 (its block
+locks onto a frequent genuine item); F5 does not. Every dataset is restricted to the first 256 items. FIAD and
+Diffstats are not defined on RAPPOR reports. Outputs: `results/rappor_epsilon_validation/`, and for each design
+`results/rappor_<variant>_[eps_1_2_4_]{threshold,mse_threshold}_study/` (`rappor_f5_...`; F4 runs have no variant in
+the name, `results/rappor_mse_threshold_study/`). Figures: `python scripts/plots/make_rappor_study_figures.py` ->
+`results/figures/frequency_oracle/rappor_mse_threshold_study/`.
 
 The three validation studies (no model is trained) each take `all` or `smoke`:
 `run_rappor_validation.sh` writes `results/rappor_validation/`, `run_rappor_correction.sh`
@@ -580,7 +582,7 @@ for suite in frequency_oracles rappor mean_variance reference_beta igr threshold
 done
 ```
 
-The full set takes about nine minutes on a laptop CPU. `tests/rappor` (124 tests, about one minute) also holds
+The full set takes about nine minutes on a CPU. `tests/rappor` (124 tests, about one minute) also holds
 regression tests that OUE, OLH and HST and their attacks are unchanged by the RAPPOR extension, and a miniature of
 the threshold and MSE studies on RAPPOR roots.
 

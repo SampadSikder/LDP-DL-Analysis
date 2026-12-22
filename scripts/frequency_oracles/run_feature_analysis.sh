@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Feature analysis on the lab server (method: attacker_detector/frequency_oracles/studies/feature_analysis/study.py): from the sixteen initial
+# Feature analysis (method: attacker_detector/frequency_oracles/studies/feature_analysis/study.py): from the sixteen initial
 # features to the current four. Correlation, XGBoost importance, and FT-Transformer CLS attention rollout plus
 # permutation importance, cross-dataset and in-distribution, for MGA-A and APA on OUE, HST-User, OLH-User,
 # OLH-Server and HST-Server (MGA-A only). Nothing is trained except the XGBoost models; checkpoints are read.
@@ -37,8 +37,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-CONDA_BASE=${CONDA_BASE:-/home/boby/miniconda3}
-PY=${PY:-$CONDA_BASE/envs/attacker-detector/bin/python}
+source scripts/python_env.sh
 if [[ -z ${GPUS+x} ]]; then
   GPUS=$(nvidia-smi --query-gpu=index --format=csv,noheader 2>/dev/null | tr '\n' ' ')
 fi
@@ -174,8 +173,7 @@ stage_table () { fa table 2>&1 | tee "$RUN_DIR/logs/table.log"; return "${PIPEST
 stage_pack () {
   tar czf "$TARBALL.tmp" -C "$RES" --exclude="$(basename "$RUN_DIR")/runs/*/*/*/*.npz" "$(basename "$RUN_DIR")" \
     && mv "$TARBALL.tmp" "$TARBALL" || return 1
-  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1)) -- on your machine, from the repository root:"
-  say "  scp <server>:$(cd "$RES" && pwd)/$(basename "$TARBALL") results/ && tar xzf results/$(basename "$TARBALL") -C results"
+  say "pack: $TARBALL ($(du -h "$TARBALL" | cut -f1))"
   say "  python scripts/plots/make_feature_analysis_figures.py results/$(basename "$RUN_DIR")"
 }
 

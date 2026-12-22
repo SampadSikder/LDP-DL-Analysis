@@ -47,8 +47,10 @@ RAPPOR_EPSILONS = [0.1, 0.2, 0.4, 0.6, 0.8, 1.0, 2.0, 4.0, 6.0]
 # by an epsilon (its privacy bound is about 2.0433 and is never labelled 2.0)
 RAPPOR_PILOT = {'f': 0.5, 'p': 0.25, 'q': 0.75}
 RAPPOR_EPSILON_TOLERANCE = 1e-9      # |achieved - requested| allowed when a setting is resolved
-RAPPOR_VARIANTS = ('F4', 'F5', 'F6', 'F7')      # target-block estimators of the four features; F4 is primary
-RAPPOR_DEFAULT_VARIANT = 'F4'
+RAPPOR_VARIANTS = ('F4', 'F5', 'F6', 'F7')      # target-block estimators of the four features
+# F5 (compatibility-corrected moment) is primary since 2026-12-21: F4 keeps the position pairs of one item and its block
+# locks onto a frequent genuine item on Zipf at epsilon 4 (results/figures/frequency_oracle/rappor_mse_threshold_study)
+RAPPOR_DEFAULT_VARIANT = 'F5'
 
 DATASET_CONFIG_COLUMNS = [
     'target_set_size', 'attacker_ratio', 'protocol',
