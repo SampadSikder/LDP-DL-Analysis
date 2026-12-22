@@ -274,7 +274,7 @@ def simulate_run(run, design, processors=4, baselines=()):
     from attacker_detector.frequency_oracles.generation.features import extract_user_level_features_diffstats_style
     from attacker_detector.frequency_oracles.generation.features import feature_names_for
     if run['protocol'] == RAPPOR:
-        return simulate_rappor_run(run, design, baselines)
+        return simulate_rappor_run(run, design, baselines, processors)
     X, targets, support, labels, estimate, one_list = igr.simulate(run, processors)
     n, d = len(labels), int(run['domain'])
     sup = igr.Support.from_dense(support)
@@ -316,15 +316,24 @@ def per_run_scaled(raw3):
     return out
 
 
-def simulate_rappor_run(run, design, baselines=()):
+def rappor_baseline_mask(method, sim, inputs, run, processors=4):
+    """(mask of the reports a baseline flags, seconds) on a simulated Bloom-filter RAPPOR run; inputs: what
+    baselines.rappor_inputs.inputs returns for its reports."""
+    from attacker_detector.frequency_oracles.baselines.runner import BASELINES
+    t0 = time.time()
+    mask = np.zeros(sim.n, dtype=bool)
+    mask[np.asarray(BASELINES[method](*inputs, run, processors), dtype=np.int64)] = True
+    return mask, time.time() - t0
+
+
+def simulate_rappor_run(run, design, baselines=(), processors=4):
     """One complete Bloom-filter RAPPOR run -> StudyRun. Reports are generated for the run's own epsilon
     (native parameters resolved by protocols.rappor.setting); the four features come from the target-block
     estimator run['rappor_variant']; the removal metrics use the least-squares frequency decoder, one
-    contribution per report and target item (A = 1, B = 0)."""
+    contribution per report and target item (A = 1, B = 0). FIAD and Diffstats read the item support and the
+    one-bit count of the same reports (baselines/rappor_inputs.py)."""
     from attacker_detector.frequency_oracles.generation import rappor_simulate as rs
     from attacker_detector.frequency_oracles.protocols import rappor
-    if baselines:
-        raise RuntimeError(f'{list(baselines)}: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports')
     sim = rs.simulate(run)
     raw = rs.features(sim, variant=run.get('rappor_variant', RAPPOR_DEFAULT_VARIANT),
                       block_candidates=int(design['block_candidates']), folds=int(run.get('rappor_folds', 0)))
@@ -337,11 +346,20 @@ def simulate_rappor_run(run, design, baselines=()):
     if dev > 1e-9:
         raise RuntimeError(f'report contributions do not reproduce the decoded frequencies (dev {dev:.2e})')
     values = values.astype(np.float32)          # as stored; sums below use the stored values
+    flags = {}
+    if baselines:
+        from attacker_detector.frequency_oracles.baselines import rappor_inputs
+        inputs = rappor_inputs.inputs(sim.reports, sim.cohorts, sim.enc)
+        for m in baselines:
+            try:
+                flags[m] = rappor_baseline_mask(m, sim, inputs, run, processors)[0]
+            except Exception as e:
+                say(f'    [WARN] {m} failed on {igr.run_tag(run)}: {e}')
     record = sim.setting.record()
     run = {**run, 'epsilon_actual': record['epsilon_actual'], 'rappor': record,
            'rappor_infeasible_reports': sim.infeasible_reports}
     return StudyRun(run, feats, sim.labels, values.astype(np.float64).sum(axis=1), 1.0, 0.0, float(true.sum()),
-                    raw3, {}, {'values': values, 'true': true})
+                    raw3, flags, {'values': values, 'true': true})
 
 
 def rappor_roots(roots):
@@ -433,9 +451,6 @@ def cmd_init(args):
     problems, roots, rappor_designs = [], {}, {}
     baselines = list(override.get('heldout_baselines', args.baselines))
     for name, spec in roots_spec.items():
-        if RAPPOR in spec['protocols'] and baselines:
-            problems.append(f'{name}: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports; pass '
-                            f'--baselines without a value')
         rc = dict(spec)
         # reused_models false: a root with no earlier checkpoints (e.g. a protocol no earlier study covered);
         # only the variants trained here are scored on it
@@ -711,8 +726,10 @@ def baseline_path(cfg, run, folder='baseline_runs'):
 
 
 def baseline_run(run, methods, processors=4):
-    """Rows (no removal, perfect removal, every method) of one held-out run simulated again."""
-    from attacker_detector.frequency_oracles.studies.mse_threshold import study as ms
+    """Rows (no removal, perfect removal, every method) of one held-out run simulated again. Every draw of a
+    Bloom-filter RAPPOR run comes from its seed, so its reports are those of the stored run."""
+    if run['protocol'] == RAPPOR:
+        return _rappor_baseline_run(run, methods, processors)
     from attacker_detector.frequency_oracles.baselines.runner import BASELINES
     X, targets, support, labels, estimate, one_list = igr.simulate(run, processors)
     n, d = len(labels), int(run['domain'])
@@ -733,6 +750,25 @@ def baseline_run(run, methods, processors=4):
         mask = np.zeros(n, dtype=bool)
         mask[np.asarray(BASELINES[m](sup.bits, one_list, run, processors), dtype=np.int64)] = True
         masks.append((m, mask, time.time() - t0))
+    return _baseline_rows(run, u, masks)
+
+
+def _rappor_baseline_run(run, methods, processors):
+    from attacker_detector.frequency_oracles.baselines import rappor_inputs
+    from attacker_detector.frequency_oracles.generation import rappor_simulate as rs
+    sim = rs.simulate(run)
+    values, true = rs.target_contributions(sim)
+    values = values.astype(np.float32)          # as simulate_rappor_run stores them
+    none = np.zeros((sim.n, 0))
+    u = StudyRun(run, none, sim.labels, values.astype(np.float64).sum(axis=1), 1.0, 0.0, float(true.sum()), none,
+                 targets={'values': values, 'true': true})
+    inputs = rappor_inputs.inputs(sim.reports, sim.cohorts, sim.enc)
+    return _baseline_rows(run, u, [('no_defense', np.zeros(sim.n, dtype=bool), 0.0), ('oracle', u.labels == 1, 0.0)]
+                          + [(m, *rappor_baseline_mask(m, sim, inputs, run, processors)) for m in methods])
+
+
+def _baseline_rows(run, u, masks):
+    from attacker_detector.frequency_oracles.studies.mse_threshold import study as ms
     key = {k: run.get(k) for k in KEYS}
     return [{**key, 'kind': 'both', 'model': name, 'threshold_rule': '', 'threshold': '', 'model_sha': '',
              **u.metrics(mask), 'mse_target': ms.mse_target(u, mask), 'seconds': round(secs, 1)}
@@ -753,9 +789,13 @@ def cmd_baselines(args):
     """Baselines on new simulations of the held-out runs -> <run directory>/baseline_runs/ (one file per run;
     a run whose file has every requested method is skipped)."""
     cfg = load_cfg(args.run_dir)
+    return run_baselines(cfg, [r for r in plan(cfg) if r['role'] == 'heldout_test'], args)
+
+
+def run_baselines(cfg, heldout, args):
+    """The baselines stage on the held-out runs of a run directory (shared with the higher-beta sweep)."""
     methods = list(dict.fromkeys(args.methods or ['fiad']))
-    runs = baseline_targets(cfg, [r for r in plan(cfg) if r['role'] == 'heldout_test'], methods, args.splits,
-                            getattr(args, 'only_missing', False))
+    runs = baseline_targets(cfg, heldout, methods, getattr(args, 'splits', None), getattr(args, 'only_missing', False))
     folder = getattr(args, 'baseline_dir', None) or 'baseline_runs'
     mine = runs[args.shard::args.num_shards]
     say(f"baselines shard {args.shard}/{args.num_shards}: {', '.join(methods)} on {len(mine)} of {len(runs)} held-out runs")

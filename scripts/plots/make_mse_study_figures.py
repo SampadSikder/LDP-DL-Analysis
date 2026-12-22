@@ -92,13 +92,12 @@ XSECS = {
 HE_DEFAULTS = {'attacker_ratio': 0.05, 'splits': 4}
 # protocol-specific text of the figure notes
 RAPPOR_NOTE = {'RAPPOR': ('Bloom-filter RAPPOR, target block F5: each dataset restricted to its first 256 items (the RAPPOR '
-                          'dictionary); no FIAD or Diffstats (not defined on Bloom-filter reports); ε = 6 is infeasible for '
-                          'it (bound 4.39 with f = 0.5, h = 2). ')}
+                          'dictionary); ε = 6 is infeasible for it (bound 4.39 with f = 0.5, h = 2). ')}
+# added in the baseline/ figures: what the published detectors read on RAPPOR reports
+RAPPOR_BASE = {'RAPPOR': ('FIAD and Diffstats adapted to RAPPOR: a report supports an item when all its Bloom positions are 1; '
+                          'Diffstats tests the number of one bits per report. ')}
 
 
-def vs(P):
-    """The comparison named in a baseline/ figure's title."""
-    return 'against FIAD and Diffstats' if P not in D.NO_BASELINES else '— no FIAD or Diffstats for RAPPOR'
 RAPPOR_HE_EXTRA = ('Models trained on the higher-ε design: ε = 1, 2, 4 at β = 0.05, r′ = 4 (ε = 6 is above the bound '
                    'RAPPOR reaches with f = 0.5, h = 2), and β 0.01 to 0.20 and r′ 2 to 8 at ε = 1 (fixed β: its β = 0.05 '
                    'settings only). Each column varies one parameter, the other two at their default (ε = 1, β = 0.05, '
@@ -432,8 +431,8 @@ def figure_list(views):
                 add('main', kind, 'baseline', a, P, _path(kind, 'baseline', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
                         v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p,
-                        f'{head} — our detector (pooled β, MSE threshold) {vs(P)} ({KLABEL[kind]})',
-                        note(kind, base3 + RAPPOR_NOTE.get(P, ''))))
+                        f'{head} — our detector (pooled β, MSE threshold) against FIAD and Diffstats ({KLABEL[kind]})',
+                        note(kind, base3 + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, ''))))
                 add('main', kind, 'versions', a, P, _path(kind, 'versions', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
                         v, kind, a, P, D.VERSIONS, p, f'{head} — the four model versions ({KLABEL[kind]})',
@@ -458,13 +457,14 @@ def figure_list(views):
                     add(cat, kind, 'baseline', a, P, _path(XSEC, stem, *sub, kind, 'baseline', f'{a}_{P}.png'),
                         lambda p, v=v, kind=kind, a=a, P=P, head=head, X=X, pars=pars, defaults=defaults, mark=mark, extra=extra:
                         sweep_figure(v, kind, a, P, [X['primary'], 'FIAD', 'Diffstats'], p,
-                                     f'{head}: MSE threshold {vs(P)} ({KLABEL[kind]})', note(kind, extra + RAPPOR_NOTE.get(P, '')),
+                                     f'{head}: MSE threshold against FIAD and Diffstats ({KLABEL[kind]})',
+                                     note(kind, extra + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, '')),
                                      pars, defaults, mark))
                     add(cat, kind, 'versions', a, P, _path(XSEC, stem, *sub, kind, 'versions', f'{a}_{P}.png'),
                         lambda p, v=v, kind=kind, a=a, P=P, head=head, X=X, pars=pars, defaults=defaults, mark=mark, extra=extra:
                         sweep_figure(v, kind, a, P, X['models'] + [D.OURS], p,
                                      f'{head}: both thresholds and the pooled-β model ({KLABEL[kind]})',
-                                     note(kind, extra + 'Blue = the model trained on all 14 settings (ε ≤ 1). '), pars, defaults, mark))
+                                     note(kind, extra + 'Blue = the model trained on all 14 settings (ε ≤ 1). ' + RAPPOR_NOTE.get(P, '')), pars, defaults, mark))
     # models trained on the epsilon 1, 2, 4, 6 design
     v = views.get('high_eps')
     if v is not None and len(v):
@@ -476,8 +476,8 @@ def figure_list(views):
                 add('high_eps', kind, 'baseline', a, P, _path('high_eps', kind, 'baseline', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
                         v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p,
-                        f'{head}: pooled β, MSE threshold {vs(P)} ({KLABEL[kind]})',
-                        note(kind, RAPPOR_HE_EXTRA + RAPPOR_NOTE[P] if P == 'RAPPOR' else
+                        f'{head}: pooled β, MSE threshold against FIAD and Diffstats ({KLABEL[kind]})',
+                        note(kind, RAPPOR_HE_EXTRA + RAPPOR_NOTE[P] + RAPPOR_BASE[P] if P == 'RAPPOR' else
                              extra + 'FIAD was run on the ε sweep only (one point in the β and r′ columns). ')))
                 add('high_eps', kind, 'versions', a, P, _path('high_eps', kind, 'versions', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
@@ -498,12 +498,12 @@ def figure_list(views):
                 head = f'{ALABEL[a]} · {PLABEL[P]} — pooled-β model tested at β = {b:g}'
                 add('high_beta', kind, 'baseline', a, P, _path('high_beta', kind, 'baseline', f'{a}_{P}_b{b:.2f}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head, defaults=defaults, extra=extra: sweep_figure(
-                        v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p, f'{head}: MSE threshold {vs(P)} '
-                        f'({KLABEL[kind]})', note(kind, extra), ['epsilon', 'splits'], defaults))
+                        v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p, f'{head}: MSE threshold against FIAD and Diffstats '
+                        f'({KLABEL[kind]})', note(kind, extra + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, '')), ['epsilon', 'splits'], defaults))
                 add('high_beta', kind, 'versions', a, P, _path('high_beta', kind, 'versions', f'{a}_{P}_b{b:.2f}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head, defaults=defaults, extra=extra: sweep_figure(
                         v, kind, a, P, ['Pooled beta + fixed threshold', D.OURS], p, f'{head}: both thresholds ({KLABEL[kind]})',
-                        note(kind, extra), ['epsilon', 'splits'], defaults))
+                        note(kind, extra + RAPPOR_NOTE.get(P, '')), ['epsilon', 'splits'], defaults))
     if any(v is not None and len(v) for v in hb.values()):
         allhb = pd.concat([v for v in hb.values() if v is not None and len(v)])
         for kind in D.KINDS:
@@ -888,7 +888,7 @@ not train, so the same baseline rows appear in both.
 
 | | |
 |---|---|
-| Protocols | OUE, HST-User, OLH-User, OLH-Server, HST-Server (`-User` = the user perturbs, `-Server` = the server picks the hash / seed); Bloom-filter RAPPOR (d = 256, B = 128, h = 2, C = 8, f = 0.5, p and q resolved per ε; target block F5) in every category; ε = 6 is infeasible for it; FIAD and Diffstats are not defined on its reports |
+| Protocols | OUE, HST-User, OLH-User, OLH-Server, HST-Server (`-User` = the user perturbs, `-Server` = the server picks the hash / seed); Bloom-filter RAPPOR (d = 256, B = 128, h = 2, C = 8, f = 0.5, p and q resolved per ε; target block F5) in every category; ε = 6 is infeasible for it |
 | Attacks | MGA-A (fake users report their targets) and APA (fake reports match the genuine support-count histogram; S-APA on OLH-Server). HST-Server has MGA-A only: the generator has no APA for it |
 | Datasets | Zipf (synthetic, domain 1,024), Emoji (domain 1,496), Fire (domain 296); every run draws 500,000 users. RAPPOR runs restrict each dataset to its first 256 items (the RAPPOR dictionary), so their populations differ from the other protocols' |
 | Targets | r = 10 target items per run; a fake user supports r′ of them |
@@ -949,6 +949,11 @@ on the whole support matrix of a held-out run; neither is trained and neither se
 - **FIAD** mines itemsets of 4 to 12 items that co-occur in reports more often than independent perturbation allows
   and flags every user whose report supports one of them. One deliberate change from upstream: users are cut into
   the mining chunks in a seeded random order, because in row order the last chunk holds only fake users.
+- **On Bloom-filter RAPPOR** (not covered by Li et al.) both are used unchanged on the closest equivalent of what they
+  read elsewhere (`attacker_detector/frequency_oracles/baselines/rappor_inputs.py`): a report supports an item when
+  every Bloom position of the item in the user's cohort is 1 (OLH's rule for a Bloom filter); Diffstats' count is the
+  report's number of one bits, compared with Binomial(B, E[K] / B), because that is the count MGA-A and APA set, as
+  the number of supported items is under OUE; FIAD's q is the mean support rate of an item the user does not hold.
 - **No removal** keeps every report (the attack itself); **perfect removal** drops exactly the fake users.
 
 ### Metrics
@@ -1010,6 +1015,7 @@ What each transfer folder shows:
 | Bloom-filter RAPPOR, cross-section at higher ε | `results/rappor_f5_cross_section_high_eps/` | {'the ε-1, fixed-β and pooled-β models of the RAPPOR run on its higher-ε held-out runs' if src['xsec_he_rappor'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_rappor_study.sh cross_section_high_eps`)'} |
 | Bloom-filter RAPPOR, higher β | `results/rappor_f5_high_beta_sweep/` | {'its pooled-β model at β 0.10, 0.15, 0.20' if src['high_beta_rappor'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_rappor_study.sh high_beta`)'} |
 | Bloom-filter RAPPOR, higher ε | `results/rappor_f5_eps_1_2_4_mse_threshold_study/` | {'Bloom-filter RAPPOR (MGA-A and APA): models trained on the ε = 1, 2, 4 design, target block F5' if src['rappor_higheps'][1] else '**not on this machine**'} |
+| FIAD and Diffstats on RAPPOR | `results/rappor_f5_threshold_study/`, `results/rappor_f5_eps_1_2_4_threshold_study/`, `results/rappor_f5_high_beta_sweep/`, each `baseline_runs/` | {'both detectors on the reports of the RAPPOR held-out runs, drawn again from their seeds' if all(src[k][1] for k in ('rappor_baselines', 'rappor_higheps_baselines', 'rappor_high_beta_baselines')) else '**not complete on this machine** (`bash scripts/frequency_oracles/run_rappor_study.sh baselines`)'} |
 | FIAD of the higher-ε β and r′ sweeps | `results/eps_1_2_4_6_threshold_study/baseline_runs/` | {'FIAD on a new simulation of those held-out runs' if src['higheps_fiad'][1] else '**not on this machine**'} |
 | Cross-section at higher ε | `results/cross_section_high_eps/` | the ε ≤ 1 models scored on the higher-ε held-out runs |
 | Cross-section at higher ε, exact-FIAD models | `results/cross_section_high_eps_resim_oue/` | {'the models of the exact-FIAD re-simulation on the higher-ε held-out runs; replaces the line above for its pairs' if src['xsec_he_resim_oue'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_mse_study_missing.sh resim_high_eps`): the higher-ε figures of OUE and OLH-Server (MGA-A) show the earlier models of these pairs'} |

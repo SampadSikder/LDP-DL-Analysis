@@ -283,9 +283,6 @@ def cmd_init(args):
         for P, dpath in rc['design'].items():
             if not os.path.exists(dpath):
                 problems.append(f'{root} {P}: design {dpath} is missing')
-        if st.RAPPOR in rc['protocols'] and args.baselines:
-            problems.append(f'{root}: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports; pass '
-                            f'--baselines without a value')
     if problems:
         raise SystemExit('init: nothing was created.\n  ' + '\n  '.join(problems[:40])
                          + (f'\n  ... and {len(problems) - 40} more' if len(problems) > 40 else ''))

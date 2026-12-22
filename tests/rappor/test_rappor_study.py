@@ -14,6 +14,9 @@ import numpy as np
 import pandas as pd
 
 from attacker_detector.frequency_oracles import config as fo_config
+from attacker_detector.frequency_oracles.baselines import rappor_inputs
+from attacker_detector.frequency_oracles.baselines.diffstats import diffstats_detect
+from attacker_detector.frequency_oracles.baselines.fiad import fiad_detect
 from attacker_detector.frequency_oracles.dataset import FEATURE_NAMES_V3
 from attacker_detector.frequency_oracles.generation import rappor_features as RF
 from attacker_detector.frequency_oracles.generation import rappor_simulate as rs
@@ -266,6 +269,64 @@ class TargetValues(unittest.TestCase):
         self.assertNotIn('bits', again.targets)
 
 
+class PublishedBaselines(unittest.TestCase):
+    """FIAD and Diffstats on RAPPOR reports (baselines/rappor_inputs.py)."""
+
+    @staticmethod
+    def _detect(detector, **kw):
+        run = _run(**kw)
+        sim = rs.simulate(run)
+        support, ones = rappor_inputs.inputs(sim.reports, sim.cohorts, sim.enc)
+        flagged = np.zeros(sim.n, dtype=bool)
+        flagged[fiad_detect(support, run['epsilon'], 'RAPPOR') if detector == 'fiad' else
+                diffstats_detect(support, ones, run['epsilon'], 256, 'RAPPOR')] = True
+        fake = sim.labels == 1
+        return flagged[fake].mean(), flagged[~fake].mean()          # share of the fake / genuine users flagged
+
+    def test_reference_rates_match_genuine_reports(self):
+        for eps in (0.4, 1.0, 4.0):
+            sim = rs.simulate(_run(epsilon=eps, dataset_type='emoji', n=60_000))
+            genuine = np.flatnonzero(sim.labels == 0)
+            support, ones = rappor_inputs.inputs(sim.reports[genuine], sim.cohorts[genuine], sim.enc)
+            self.assertEqual((support.shape, support.dtype), ((len(genuine), 256), np.dtype(bool)))
+            other = np.ones_like(support)
+            other[np.arange(len(genuine)), sim.items[genuine]] = False
+            q = rappor_inputs.fiad_support_rate(eps)
+            self.assertLess(abs(support[other].mean() / q - 1), 0.03)
+            trials, p1, p0, rate = rappor_inputs.diffstats_rates(eps)
+            self.assertEqual(trials, 128)
+            self.assertGreater(p1, p0)
+            self.assertLess(abs(ones.mean() / (trials * rate) - 1), 0.005)
+
+    def test_diffstats_finds_the_count_spike_of_mga_a_and_not_apa(self):
+        fake, genuine = self._detect('diffstats', attack='mga-a', attacker_ratio=0.1, n=40_000)
+        self.assertGreater(fake, 0.8)
+        self.assertLess(genuine, 0.15)
+        fake, _ = self._detect('diffstats', attack='apa', attacker_ratio=0.1, n=40_000)
+        self.assertLess(fake, 0.3)
+
+    def test_fiad_finds_targets_only_above_its_minimum_support(self):
+        # all 10 targets in every fake report, epsilon 4: their joint support 0.3 is above q = 0.078
+        fake, genuine = self._detect('fiad', attack='mga-a', epsilon=4.0, attacker_ratio=0.3, splits=10, n=20_000)
+        self.assertGreater(fake, 0.9)
+        self.assertLess(genuine, 0.05)
+        # the study's default setting: 4 of 10 targets, 5 % fake users; no itemset of 4 items reaches q
+        fake, genuine = self._detect('fiad', attack='mga-a')
+        self.assertEqual((fake, genuine), (0.0, 0.0))
+
+    def test_flags_at_simulation_time_equal_the_later_baselines_stage(self):
+        run = _run(attack='mga-a', attacker_ratio=0.1, domain=256, protocol='RAPPOR')
+        u = st.simulate_run(run, {'block_candidates': 16}, processors=1, baselines=('fiad', 'diffstats'))
+        rows = {r['model']: r for r in st.baseline_run(run, ['fiad', 'diffstats'], 1)}
+        self.assertEqual(set(rows), {'no_defense', 'oracle', 'fiad', 'diffstats'})
+        masks = {'no_defense': np.zeros(u.n, dtype=bool), 'oracle': u.labels == 1, **u.flags}
+        for name, mask in masks.items():
+            m = u.metrics(mask)
+            self.assertEqual((rows[name]['TP'], rows[name]['FP']), (m['TP'], m['FP']))
+            self.assertAlmostEqual(rows[name]['igr'], m['igr'], places=10)
+            self.assertAlmostEqual(rows[name]['mse_target'], ms.mse_target(u, mask), places=12)
+
+
 N, ROOT_NAME = 4000, 'mini_rappor'
 VARIANTS = ['fixed_beta__four_features_unscaled', 'pooled_beta__four_features_unscaled']
 FIXED_EPS = 'fixed_eps__four_features_unscaled'
@@ -328,6 +389,9 @@ class StudyPipeline(unittest.TestCase):
                            '--baselines'] + h)
         for cmd in ('simulate', 'score', 'table'):
             cls.rc |= hb.main([cmd] + h)
+        # FIAD and Diffstats on the held-out runs of both (run_rappor_study.sh baselines)
+        cls.rc |= st.main(['baselines', '--methods', 'fiad', 'diffstats'] + t)
+        cls.rc |= hb.main(['baselines', '--methods', 'fiad', 'diffstats'] + h)
 
     @classmethod
     def _write(cls, name, payload):
@@ -418,12 +482,20 @@ class StudyPipeline(unittest.TestCase):
         oracle = s[s.model == 'oracle']
         self.assertLess(oracle.mse_target.astype(float).mean(), none.mse_target.astype(float).mean())
 
-    def test_init_refuses_published_baselines_on_rappor_roots(self):
-        path = self._write('with_baselines.json', {**self.override, 'heldout_baselines': ['diffstats']})
-        with self.assertRaises(SystemExit) as error:
-            st.main(['init', '--results', self.res, '--config', path, '--run-dir', os.path.join(self.res, 'x')])
-        self.assertIn('not defined on Bloom-filter RAPPOR', str(error.exception))
-        self.assertFalse(os.path.exists(os.path.join(self.res, 'x')))
+    def test_baselines_stage_is_on_the_population_the_models_were_scored_on(self):
+        key = ['dataset_type', 'epsilon', 'attacker_ratio', 'splits', 'seed']
+        high_beta = pd.read_csv(os.path.join(self.h_dir, 'scores', ROOT_NAME, 'scored_runs.csv'), keep_default_na=False)
+        for run_dir, scores in ((self.t_dir, self.scores), (self.h_dir, high_beta)):
+            files = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(run_dir, 'baseline_runs')) for f in fs]
+            rows = pd.concat(pd.read_csv(f, keep_default_na=False) for f in files)
+            self.assertEqual(set(rows.model), {'no_defense', 'oracle', 'fiad', 'diffstats'})
+            for reference in ('no_defense', 'oracle'):
+                a = rows[rows.model == reference].set_index(key)[['igr', 'mse_target']].astype(float).sort_index()
+                b = scores[scores.model == reference].astype({k: a.index.dtypes[k] for k in key}).set_index(key)[
+                    ['igr', 'mse_target']].astype(float).sort_index()
+                self.assertEqual(len(a), len(files))
+                self.assertEqual(list(a.index), list(b.index))
+                np.testing.assert_allclose(a, b, rtol=0, atol=1e-9)
 
     def test_init_reports_an_infeasible_epsilon(self):
         ref = os.path.join(self.tmp, 'reference_eps6')

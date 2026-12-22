@@ -16,7 +16,7 @@ Main design: epsilon 0.1 to 1.0, beta and r' sweeps at epsilon 1. Higher-epsilon
 infeasible with f = 0.5, h = 2), the same sweeps at 1.
 
 Layout, the same as results/figures/frequency_oracle/mse_threshold_scaling_study/ for one protocol (no baseline/
-folder: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports). The primary variant
+folder: the comparison with FIAD and Diffstats is in mse_threshold_scaling_study/). The primary variant
 (config.RAPPOR_DEFAULT_VARIANT) fills the top-level folders; the other variant goes below its own name.
 
   in_dist/versions/<attack>_RAPPOR.png, cross/versions/...        main design, the four model versions
@@ -454,8 +454,8 @@ def write_readme(raw, v, configs, tables, checks, n_figures):
               'reports. Removal metrics use the least-squares frequency decoder.', '',
               'Versions: fixed β = trained on the β = 0.05 settings only; pooled β = trained on every setting. Fixed '
               'threshold: validation-F1 cutoff (fixed β), p > 0.5 (pooled β). MSE threshold: lowest mean target-item MSE '
-              'on validation runs at β = 0.05 (fixed β) or at every β (pooled β). No FIAD or Diffstats: they are not '
-              'defined on Bloom-filter RAPPOR reports.', '',
+              'on validation runs at β = 0.05 (fixed β) or at every β (pooled β). The comparison with FIAD and Diffstats '
+              'is in `../mse_threshold_scaling_study/` (`baseline/` folders).', '',
               '## 2. Parameters', '',
               'Fixed d = 256, B = 128, h = 2, C = 8, f = 0.5; symmetric IRR resolved once per ε; the achieved ε is '
               'recomputed from f, p, q, h and stored with every run.', '']

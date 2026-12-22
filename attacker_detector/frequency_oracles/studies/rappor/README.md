@@ -37,8 +37,9 @@ Library code:
 - Removal metrics: the frequency estimate is the least-squares fit of the cohorts' debiased bit rates on the
   dictionary, one additive contribution per report (`rappor.decoder`).
 - Datasets: zipf, emoji and fire restricted to their first 256 items.
-- FIAD and Diffstats are not defined on RAPPOR reports; RAPPOR roots are scored against no removal and perfect
-  removal.
+- FIAD and Diffstats: Li et al. do not cover RAPPOR. Both run unchanged on the item support and the one-bit count of
+  the reports (`baselines/rappor_inputs.py`), on the held-out runs drawn again from their seeds
+  (`scripts/frequency_oracles/run_rappor_study.sh baselines`).
 
 Mathematical definitions, results of the validation studies and limitations are kept in `docs/rappor/` (local
 documentation folder): `feature_definitions.md`, `mechanism_and_attacks.md`, `cooccurrence_correction.md`,

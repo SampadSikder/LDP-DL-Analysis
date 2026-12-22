@@ -25,6 +25,9 @@ the whole population is far below q, every target itemset turns abnormal, and
 FIAD flags every user supporting >= 4 targets (26-84 % of all users at r' = 8,
 r = 10). Shuffling makes each chunk a random sample, which is what the
 per-chunk support stands in for.
+
+Bloom-filter RAPPOR (not in upstream): the support matrix and q come from
+baselines/rappor_inputs.py, tau_z is found as for OLH.
 """
 
 from multiprocessing import Pool
@@ -33,6 +36,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import betainc
 
+from attacker_detector.frequency_oracles.baselines import rappor_inputs
 from attacker_detector.frequency_oracles.protocols import theory
 
 OLH_PROTOCOLS = ('OLH', 'OLH_User', 'OLH_Server')
@@ -96,7 +100,8 @@ def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jo
 
     :param support: (n, d) support matrix; entries > 0 count as support (HST
         reports are binarized this way, as upstream does)
-    :param protocol: OUE, OLH_User / OLH_Server, HST_User / HST_Server
+    :param protocol: OUE, OLH_User / OLH_Server, HST_User / HST_Server, RAPPOR
+        (support from rappor_inputs.inputs)
     :param eta: false-positive bound per itemset (upstream default 0.1)
     :param n_jobs: processes mining chunks in parallel (upstream: 1)
     :param shuffle_seed: seed of the random order users are cut into mining
@@ -117,6 +122,10 @@ def fiad_detect(support, epsilon, protocol, eta=0.1, chunk_size=CHUNK_SIZE, n_jo
     elif protocol in HST_PROTOCOLS:
         q = theory.hst_params(epsilon).p_support
         max_len = 10   # upstream: process_chunk_HST
+        tau_z = lambda z: _tau_betainc(z, n, q, eta)
+    elif protocol == rappor_inputs.PROTOCOL:
+        q = rappor_inputs.fiad_support_rate(epsilon)
+        max_len = 12
         tau_z = lambda z: _tau_betainc(z, n, q, eta)
     else:
         raise ValueError(f"FIAD: unknown protocol {protocol!r}")

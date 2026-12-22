@@ -3,7 +3,7 @@
 # RAPPOR adaptations of MGA-A and APA), in-distribution and cross-dataset models, the four versions of the other
 # frequency oracles (fixed / pooled attacker share x fixed / MSE threshold).
 #
-# Parts (default: params main high_eps cross_section_high_eps high_beta):
+# Parts (default: params main high_eps cross_section_high_eps high_beta baselines):
 #   params    unit tests of tests/rappor; the resolved parameter table of every experimental epsilon (requested and
 #             achieved epsilon, f, p, q, h) and the mechanism validation of each feasible setting
 #             -> results/rappor_epsilon_validation. Training does not start if a setting fails.
@@ -24,6 +24,10 @@
 #   high_beta the pooled-share model of main on new held-out runs at beta 0.10, 0.15, 0.20 (epsilon 0.1 to 3.0 at
 #             r' 4, r' 2 to 8 at epsilon 1) and at beta 0.05 for epsilon 1.5 to 3.0; 258 runs simulated, nothing
 #             trained -> results/rappor_<variant>_high_beta_sweep (+ .tar.gz)
+#   baselines FIAD and Diffstats on the held-out runs of main, high_eps and high_beta (CPU only; the reports are
+#             simulated again from their seeds, so they are the ones the models were scored on; nothing trained). What
+#             the two detectors read on RAPPOR reports: baselines/rappor_inputs.py. The cross-section at higher
+#             epsilon uses the rows of high_eps -> <run directory>/baseline_runs, results/rappor_<variant>_baselines.tar.gz
 # <variant> = f5 for the default target block; the F4 runs carry no variant in their names.
 #
 #   bash scripts/frequency_oracles/run_rappor_study.sh              # all parts, foreground; run again to continue
@@ -33,8 +37,6 @@
 # Env: VARIANT (target-block estimator of the four features: F5 default, F4, F6, F7; every variant other than F4 writes
 #      to results/rappor_<variant>_... and simulates the same reports), FOLDS (cross-fitted features, default 0),
 #      and, passed on, PY, GPUS (default "2"), JOBS, SHARDS, PROC, SKIP_TESTS=1.
-# FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports: the runs are scored against no removal and
-# perfect removal only.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/python_env.sh
@@ -46,10 +48,10 @@ MODELS="fixed_beta__four_features_unscaled pooled_beta__four_features_unscaled"
 FIXED_EPS=fixed_eps__four_features_unscaled
 say () { echo "[$(date '+%F %T')] $*"; }
 
-PARTS=("$@"); (( ${#PARTS[@]} )) || PARTS=(params main high_eps cross_section_high_eps high_beta)
+PARTS=("$@"); (( ${#PARTS[@]} )) || PARTS=(params main high_eps cross_section_high_eps high_beta baselines)
 for p in "${PARTS[@]}"; do
-  case $p in params|main|high_eps|cross_section_high_eps|high_beta) ;;
-    *) echo "unknown part: $p (params, main, high_eps, cross_section_high_eps, high_beta)"; exit 1 ;; esac
+  case $p in params|main|high_eps|cross_section_high_eps|high_beta|baselines) ;;
+    *) echo "unknown part: $p (params, main, high_eps, cross_section_high_eps, high_beta, baselines)"; exit 1 ;; esac
 done
 
 study () {   # $1 = part name, $2 = roots, $3 = threshold run directory, $4 = MSE run directory, $5 = trained variants
@@ -71,6 +73,27 @@ study () {   # $1 = part name, $2 = roots, $3 = threshold run directory, $4 = MS
       bash scripts/frequency_oracles/run_mse_threshold_study.sh check init plan simulate select score table pack || { say "$1: step 2 failed"; return 1; }
   fi
   say "$1 done: $M.tar.gz"
+}
+
+baselines () {   # $1 = study module, $2 = run directory: both detectors on its held-out runs, SHARDS processes
+  local k=${SHARDS:-8} i pids=() bad=0
+  [[ -f $2/study_config.json ]] || { say "baselines needs $2: run its part first"; return 1; }
+  mkdir -p "$2/logs"
+  say "=== baselines: FIAD and Diffstats on the held-out runs of $2, $k processes (logs: $2/logs/baselines_shard*.log)"
+  for (( i = 0; i < k; i++ )); do
+    CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+      "$PY" -m "attacker_detector.frequency_oracles.studies.$1.study" baselines --run-dir "$2" \
+      --methods fiad diffstats --processors 1 --shard "$i" --num-shards "$k" > "$2/logs/baselines_shard$i.log" 2>&1 &
+    pids+=($!)
+  done
+  for i in "${!pids[@]}"; do
+    while kill -0 "${pids[$i]}" 2>/dev/null; do
+      sleep 5; printf '\r  %s runs stored' "$(find "$2/baseline_runs" -name '*.csv' 2>/dev/null | wc -l | tr -d ' ')"
+    done
+    wait "${pids[$i]}" || { bad=1; printf '\n'; say "  shard $i had failures -- grep -A8 FAILED $2/logs/baselines_shard$i.log"; }
+  done
+  printf '\n'
+  return $bad
 }
 
 for p in "${PARTS[@]}"; do
@@ -104,6 +127,15 @@ for p in "${PARTS[@]}"; do
       say "=== high_beta: the pooled-share model of main at beta 0.10, 0.15, 0.20"
       RUN_NAME=${TAG}_high_beta_sweep SOURCE_DIRS=results/${TAG}_mse_threshold_study BASELINES="" \
         bash scripts/frequency_oracles/run_high_beta_study.sh || exit 1 ;;
+    baselines)
+      rc=0
+      baselines threshold_scaling results/${TAG}_threshold_study || rc=1
+      baselines threshold_scaling results/${TAG}_eps_1_2_4_threshold_study || rc=1
+      baselines high_beta_sweep results/${TAG}_high_beta_sweep || rc=1
+      (( rc )) && { say "baselines: not complete; run this part again (finished runs are skipped)"; exit 1; }
+      tar czf results/${TAG}_baselines.tar.gz -C results ${TAG}_threshold_study/baseline_runs \
+        ${TAG}_eps_1_2_4_threshold_study/baseline_runs ${TAG}_high_beta_sweep/baseline_runs || exit 1
+      say "baselines done: results/${TAG}_baselines.tar.gz" ;;
   esac
 done
 say "done"

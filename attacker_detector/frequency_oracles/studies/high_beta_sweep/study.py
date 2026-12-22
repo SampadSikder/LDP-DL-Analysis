@@ -13,14 +13,15 @@ Sources (config JSON, scripts/threshold_scaling_study/high_beta_sweep.json): per
 threshold study run directory that holds its models and thresholds, and the design the new grid takes its
 users, datasets and seeds from. --sources replaces the roots of the JSON (its grid is kept): every root of the given
 MSE run directories, with the design it was simulated from (Bloom-filter RAPPOR: scripts/frequency_oracles/
-run_rappor_study.sh high_beta, its target block taken from the source, no baselines). A source that is not finished yet (the OLH-User run) only delays the score stage
+run_rappor_study.sh high_beta, its target block taken from the source). A source that is not finished yet (the OLH-User run) only delays the score stage
 of its roots: simulate needs no model.
 
 Seeds: the held-out replicate of every point is 1, as in the main designs, so a point the main grid has (beta 0.10
 and 0.20 at epsilon 1, r' 4) is its held-out run again; score checks that no run here was a training,
 validation or calibration run of the source.
 
-Diffstats and FIAD are flagged on every held-out run while it is simulated.
+Diffstats and FIAD are flagged on every held-out run while it is simulated (init --baselines), or later by the
+baselines stage on a new simulation -> <run dir>/baseline_runs/<root>/<cell>/<run>.csv (Bloom-filter RAPPOR).
 Driver: scripts/frequency_oracles/run_high_beta_study.sh.
 """
 
@@ -100,9 +101,6 @@ def cmd_init(args):
         if len({json.dumps(b, sort_keys=True) for b in rappor_block}) > 1:
             raise SystemExit('init: the sources use different RAPPOR feature settings')
         rappor_block = rappor_block[0] if rappor_block else None
-        if rappor_block and args.baselines:
-            raise SystemExit('init: FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports; pass --baselines '
-                             'without a value')
     os.makedirs(os.path.join(run_dir, 'designs'))
     roots = {}
     for name, rc in spec['roots'].items():
@@ -149,6 +147,11 @@ def cmd_plan(args):
 def cmd_simulate(args):
     cfg = load_cfg(args.run_dir)
     return st.simulate_runs(cfg, plan(cfg), args)
+
+
+def cmd_baselines(args):
+    cfg = load_cfg(args.run_dir)
+    return st.run_baselines(cfg, plan(cfg), args)
 
 
 def _sources(cfg, root):
@@ -248,18 +251,20 @@ def cmd_table(args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('cmd', choices=['init', 'plan', 'simulate', 'score', 'table'])
+    ap.add_argument('cmd', choices=['init', 'plan', 'simulate', 'baselines', 'score', 'table'])
     ap.add_argument('--run-dir', required=True)
     ap.add_argument('--config', default=CONFIG, help='init: roots, sources and grid')
     ap.add_argument('--sources', nargs='+', help='init: MSE threshold study run directories; their roots replace the '
                                                  "config's roots (the config's grid is kept)")
     ap.add_argument('--results', default=os.path.join(ROOT, 'results'), help='init: the run directory must be below it')
     ap.add_argument('--baselines', nargs='*', default=['diffstats', 'fiad'], choices=['diffstats', 'fiad'])
+    ap.add_argument('--methods', nargs='+', choices=['fiad', 'diffstats'], default=['fiad', 'diffstats'],
+                    help='baselines: detectors run on the held-out runs simulated again')
     ap.add_argument('--shard', type=int, default=0)
     ap.add_argument('--num-shards', type=int, default=1)
     ap.add_argument('--processors', type=int, default=4)
     args = ap.parse_args(argv)
-    return {'init': cmd_init, 'plan': cmd_plan, 'simulate': cmd_simulate, 'score': cmd_score,
+    return {'init': cmd_init, 'plan': cmd_plan, 'simulate': cmd_simulate, 'baselines': cmd_baselines, 'score': cmd_score,
             'table': cmd_table}[args.cmd](args)
 
 

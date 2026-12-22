@@ -16,8 +16,8 @@
 # Env: PY, GPUS (default "2"), JOBS (default 4), SHARDS (default 8), PROC (default 4), RUN_NAME (default
 #      high_beta_sweep). FIAD makes simulate long (about 35 h at SHARDS=8; SHARDS=16 halves it if the CPUs are free).
 #      SOURCE_DIRS (MSE run directories whose roots replace those of the config; init only), BASELINES (init: the
-#      baselines flagged on every run, default "diffstats fiad"; BASELINES="" for Bloom-filter RAPPOR, see
-#      scripts/frequency_oracles/run_rappor_study.sh high_beta).
+#      baselines flagged on every run, default "diffstats fiad"; Bloom-filter RAPPOR runs with
+#      BASELINES="" and flags both later, scripts/frequency_oracles/run_rappor_study.sh baselines).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 source scripts/python_env.sh

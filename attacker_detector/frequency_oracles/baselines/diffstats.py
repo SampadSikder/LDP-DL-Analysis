@@ -14,6 +14,10 @@ DataFrame copies / drops are boolean masks and the per-user removal loop is
 vectorized. The plots, the KS / kurtosis / skewness bookkeeping, the cleaned
 frequency estimate and the printed metrics are left out -- diffstats_detect
 returns the flagged users and the caller scores them against the labels.
+
+Bloom-filter RAPPOR (not in upstream): the support matrix is the per-item one of
+baselines/rappor_inputs.py, the count is the report's number of one bits, and the
+binomial has the B Bloom positions as trials instead of the d items.
 """
 
 import itertools
@@ -22,6 +26,7 @@ import math
 import numpy as np
 from scipy.stats import binom, chisquare
 
+from attacker_detector.frequency_oracles.baselines import rappor_inputs
 from attacker_detector.frequency_oracles.protocols import theory
 
 OLH_PROTOCOLS = ('OLH', 'OLH_User', 'OLH_Server')
@@ -31,10 +36,12 @@ TOP_DISCREPANCIES = 10   # thresholds tried: the 10 largest k-discrepancies
 TOP_ITEMS = 6            # candidate items: the 6 most supported by anomalous users
 
 
-def amend(d, e, p, q, n, k_size):
+def amend(d, e, p, q, n, k_size, p_prime=None):
     """Upstream's correction added to the anomalous k-bins before the
-    chi-square test (verbatim)."""
-    p_prime = (p + (d - 1) * q) / d
+    chi-square test (verbatim; p_prime given only for RAPPOR, whose reports
+    hold up to h true positions instead of one)."""
+    if p_prime is None:
+        p_prime = (p + (d - 1) * q) / d
     lower_bound = int(d * p_prime - math.floor(k_size / 2))
     upper_bound = int(d * p_prime + math.floor(k_size / 2))
     prob_interval = binom.cdf(upper_bound, d, p_prime) - binom.cdf(lower_bound - 1, d, p_prime)
@@ -56,14 +63,20 @@ def diffstats_detect(support, one_list, epsilon, domain, protocol):
     :param support: (n, d) support matrix; entries > 0 count as support
     :param one_list: (n,) number of items each user's report supports, as the
         generator returns it
-    :param protocol: OUE, OLH_User / OLH_Server, HST_User / HST_Server
+    :param protocol: OUE, OLH_User / OLH_Server, HST_User / HST_Server, RAPPOR
+        (support and one_list from rappor_inputs.inputs)
     :return: sorted indices of the flagged users
     """
     e, d = epsilon, domain
-    if protocol not in ('OUE',) + OLH_PROTOCOLS + HST_PROTOCOLS:
+    p_prime = None
+    if protocol == rappor_inputs.PROTOCOL:
+        d, p, q, p_binomial = rappor_inputs.diffstats_rates(e)      # d: trials of the count
+        p_prime = p_binomial
+    elif protocol in ('OUE',) + OLH_PROTOCOLS + HST_PROTOCOLS:
+        p, q = theory.support_probabilities(protocol, e)
+        p_binomial = theory.p_binomial(protocol, e, d)
+    else:
         raise ValueError(f"Diffstats: unknown protocol {protocol!r}")
-    p, q = theory.support_probabilities(protocol, e)
-    p_binomial = theory.p_binomial(protocol, e, d)
 
     # upstream: `if perturb_method == 'HST_Server' or 'HST_User'` is always
     # true, so every protocol's support is binarized (OUE / OLH already are).
@@ -118,7 +131,7 @@ def diffstats_detect(support, one_list, epsilon, domain, protocol):
             # raises on the length mismatch.
             observed_count = counts - np.bincount(kpos[to_remove], minlength=len(values))
             # upstream: len() of the np.where tuple, so k_size is always 1
-            amends = amend(d, e, p, q, n_clean, len(index_1))
+            amends = amend(d, e, p, q, n_clean, len(index_1), p_prime)
             for ix in index_1:
                 observed_count[ix] += int(amends)
             expected_counts = [n_clean * pmf for pmf in pmf_k]

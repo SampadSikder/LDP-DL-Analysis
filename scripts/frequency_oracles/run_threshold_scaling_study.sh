@@ -56,7 +56,7 @@
 #      whose stored run already has the methods), FIAD_DIR (folder of the run directory, default baseline_runs).
 #      RAPPOR roots (rappor_mga-a, rappor_apa, rappor_eps_1_2_4_mga-a, rappor_eps_1_2_4_apa; launcher
 #      scripts/frequency_oracles/run_rappor_study.sh): RAPPOR_VARIANT (F5 default, F4, F6, F7), RAPPOR_FOLDS
-#      (cross-fitted features, default 0), BASELINES="" (FIAD and Diffstats are not defined on RAPPOR reports).
+#      (cross-fitted features, default 0).
 #      STUDY_CONFIG: a JSON that overrides roots, trained variants, train settings (scripts/threshold_scaling_study/olh_user.json; scripts/frequency_oracles/run_olh_user_study.sh). Tests only: STUDY_RESULTS.
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1

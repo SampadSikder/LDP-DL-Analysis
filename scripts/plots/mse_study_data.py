@@ -20,7 +20,9 @@ Sources (run directories under results/, read only; a missing one is skipped):
   rappor_higheps  rappor_f5_eps_1_2_4_mse_threshold_study        the same at epsilon 1, 2, 4 (6 is infeasible for RAPPOR)
   xh:rappor       rappor_f5_cross_section_high_eps               its epsilon-1, fixed-beta and pooled models at epsilon 1, 2, 4
   high_beta_rappor  rappor_f5_high_beta_sweep                    its pooled model at beta 0.10, 0.15, 0.20
-                  RAPPOR has no FIAD or Diffstats (not defined on Bloom-filter reports, NO_BASELINES)
+  rappor_*baselines  <the three RAPPOR run directories>/baseline_runs   FIAD and Diffstats on RAPPOR reports
+                                                                 (frequency_oracles/baselines/rappor_inputs.py); the reports
+                                                                 come from the runs' seeds: the models' population
 
 Populations. Two rows describe the SAME held-out population when their source directories hold the same simulated
 run: same configuration key and seed, and the same no-removal IGR to 1e-9 (the estimate of the unfiltered reports;
@@ -61,7 +63,9 @@ XSEC_HE_EXTRA = [os.path.join(RES, 'cross_section_high_eps_resim_oue'), os.path.
 HIGH_BETA_RUN = os.path.join(RES, 'high_beta_sweep')
 HIGH_BETA_EXTRA = {'high_beta_rappor': os.path.join(RES, 'rappor_f5_high_beta_sweep')}     # name -> run directory
 # baselines of a later fiad stage: <threshold study>/baseline_runs/<root>/<cell>/<run>.csv, filed under the source
-# whose held-out runs they simulate again
+# whose held-out runs they simulate again. Second entry: the setting(s) the rows belong to; BY_BETA = the higher-beta
+# setting of the row's attacker share
+BY_BETA = 'by_beta'
 BASELINE_RUNS = {
     'main_fiad': (os.path.join(RES, 'threshold_and_scaling_study', 'baseline_runs'), 'main'),
     'main_fiad_redo': (os.path.join(RES, 'threshold_and_scaling_study', 'baseline_runs_shuffled'), 'main'),
@@ -69,6 +73,11 @@ BASELINE_RUNS = {
     'resim_fiad': (os.path.join(RES, 'hst_user_olh_server_apa_threshold_study', 'baseline_runs'), 'main'),
     'fixed_eps_fiad': (os.path.join(RES, 'fixed_eps_threshold_study', 'baseline_runs'), 'main'),
     'higheps_fiad': (os.path.join(RES, 'eps_1_2_4_6_threshold_study', 'baseline_runs'), 'higheps'),
+    'rappor_baselines': (os.path.join(RES, 'rappor_f5_threshold_study', 'baseline_runs'), 'main'),
+    # the RAPPOR cross-section at higher epsilon is scored on the same held-out runs
+    'rappor_higheps_baselines': (os.path.join(RES, 'rappor_f5_eps_1_2_4_threshold_study', 'baseline_runs'),
+                                 ('higheps', 'xsec_higheps')),
+    'rappor_high_beta_baselines': (os.path.join(RES, 'rappor_f5_high_beta_sweep', 'baseline_runs'), BY_BETA),
 }
 # a later FIAD run that corrects an earlier one (mining chunks shuffled): its row replaces the earlier source's FIAD
 # row of the same run
@@ -82,8 +91,6 @@ ALL_PROTOCOLS = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server', 'RAP
 UNSUPPORTED = {('apa', 'HST_Server'): 'the generator has no APA for HST-Server (it always produces MGA-A reports)'}
 # protocols run in some figure categories only (none at present: every protocol is expected in every category)
 PROTOCOL_CATEGORIES = {}
-# protocols without the published baselines
-NO_BASELINES = {'RAPPOR': 'FIAD and Diffstats are not defined on Bloom-filter RAPPOR reports'}
 # (protocol, epsilon) that cannot be run
 INFEASIBLE = {('RAPPOR', 6.0): 'epsilon 6 is above the bound Bloom-filter RAPPOR reaches with f = 0.5 and h = 2 (4.39)'}
 DATASETS = ['zipf', 'emoji', 'fire']
@@ -191,8 +198,11 @@ def load_raw(main_run=MAIN_RUN, log=print):
             log(f'source {name}: {path} has no scored runs, skipped')
     for name, (path, setting) in BASELINE_RUNS.items():
         x = _read(sorted(glob.glob(os.path.join(path, '*', '*', '*.csv'))))
-        if x is not None:
-            frames.append(x.assign(src=name, setting=setting, kind='both'))
+        if x is None:
+            continue
+        for one in (setting,) if isinstance(setting, str) else setting:
+            where = ['b%.2f' % b for b in x.attacker_ratio] if one == BY_BETA else one
+            frames.append(x.assign(src=name, setting=where, kind='both'))
     return label_rows(pd.concat(frames, ignore_index=True), log)
 
 
