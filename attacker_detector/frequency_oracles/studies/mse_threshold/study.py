@@ -372,7 +372,7 @@ def cmd_simulate(args):
 # ------------------------------------------------------------------------------------------
 
 def threshold_dir(cfg, variant, root, kind, dataset, protocol, calibration='source_beta'):
-    d = os.path.join(cfg['run_dir'], 'thresholds', variant, root, kind, st.cell(dataset, protocol, kind))
+    d = os.path.join(cfg.get('thresholds_dir') or os.path.join(cfg['run_dir'], 'thresholds'), variant, root, kind, st.cell(dataset, protocol, kind))
     sub = CALIBRATIONS[calibration][0]
     return os.path.join(d, sub) if sub else d
 
@@ -443,7 +443,7 @@ def _select(det, runs, scorer, out_dir, extra, weighting='run'):
     for objective, t in thr.items():
         i = int(np.argmin(obj[objective]))                     # the chosen candidate
         rec = {'variant': extra['variant'], 'threshold_kind': objective,
-               'model': {'type': 'ft_transformer', 'checkpoint': os.path.relpath(os.path.join(det['dir'], 'model.pt'), ROOT),
+               'model': {'type': det.get('network', 'ft_transformer'), 'checkpoint': os.path.relpath(os.path.join(det['dir'], 'model.pt'), ROOT),
                          'checkpoint_sha256': scorer.sha(det), 'features': det['features'],
                          'feature_source': det['source'], 'global_scaling': det['norm']},
                **extra, 'objective': OBJECTIVES[objective], 'search': ut.SEARCH,

@@ -24,7 +24,7 @@ Selection (any combination; a figure is drawn when it matches every option given
 by_dataset/<datasets>/ with the same tree, so the full figures are never overwritten by a partial one. The tables,
 the audit and the README are written only by an unrestricted run (or --readme-only / --audit-only).
 
-Layout (baseline/ = ONE model of ours, with the MSE threshold, against FIAD and Diffstats; versions/ = our model
+Layout (baseline/ = ONE model of ours, with the MSE threshold, against MLP, FIAD and Diffstats; versions/ = our model
 versions against each other, no published baseline; both carry no removal and perfect removal where the metric is
 a recovery metric):
 
@@ -98,6 +98,25 @@ RAPPOR_BASE = {'RAPPOR': ('FIAD and Diffstats adapted to RAPPOR: a report suppor
                           'Diffstats tests the number of one bits per report. ')}
 
 
+TABLE_BASE = [D.MLP, 'Diffstats', 'FIAD']       # baselines in the README tables
+BASE_NAMES = [D.MLP, 'FIAD', 'Diffstats']       # baselines of a baseline/ figure, after our model
+MLP_NOTE = ('MLP: a multi-layer perceptron with the features, training rows, MSE-threshold rule and held-out runs of our '
+            'model. ')
+
+
+def _mlp(v, attack, protocol):
+    return bool(((v.attack == attack) & (v.protocol == protocol) & (v.variant == D.MLP)).any())
+
+
+def against(v, attack, protocol):
+    """Title text of a baseline/ figure: the baselines this pair has."""
+    return 'against MLP, FIAD and Diffstats' if _mlp(v, attack, protocol) else 'against FIAD and Diffstats'
+
+
+def base_note(v, attack, protocol):
+    return RAPPOR_BASE.get(protocol, '') + (MLP_NOTE if _mlp(v, attack, protocol) else '')
+
+
 RAPPOR_HE_EXTRA = ('Models trained on the higher-ε design: ε = 1, 2, 4 at β = 0.05, r′ = 4 (ε = 6 is above the bound '
                    'RAPPOR reaches with f = 0.5, h = 2), and β 0.01 to 0.20 and r′ 2 to 8 at ε = 1 (fixed β: its β = 0.05 '
                    'settings only). Each column varies one parameter, the other two at their default (ε = 1, β = 0.05, '
@@ -110,6 +129,7 @@ def sweep_figure(v, kind, attack, protocol, names, path, title, note, pars=PARS3
     """Rows: the metrics. Columns: the sweeps in `pars` (a single sweep is laid out two panels wide). `names`: the
     methods drawn in every panel; no removal and perfect removal are added to the recovery rows. mark = (parameter,
     value): a dotted vertical line at the training value."""
+    names = [n for n in names if n != D.MLP or _mlp(v, attack, protocol)]
     pars = [p for p in pars if not SEL.sweep or p in SEL.sweep] or pars
     metrics = [m for m in METRICS if not SEL.metric or m[0] in SEL.metric]
     wrap = len(pars) == 1 and len(metrics) > 1
@@ -430,9 +450,9 @@ def figure_list(views):
                 head = f'{ALABEL[a]} · {PLABEL[P]}'
                 add('main', kind, 'baseline', a, P, _path(kind, 'baseline', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
-                        v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p,
-                        f'{head} — our detector (pooled β, MSE threshold) against FIAD and Diffstats ({KLABEL[kind]})',
-                        note(kind, base3 + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, ''))))
+                        v, kind, a, P, [D.OURS] + BASE_NAMES, p,
+                        f'{head} — our detector (pooled β, MSE threshold) {against(v, a, P)} ({KLABEL[kind]})',
+                        note(kind, base3 + RAPPOR_NOTE.get(P, '') + base_note(v, a, P))))
                 add('main', kind, 'versions', a, P, _path(kind, 'versions', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
                         v, kind, a, P, D.VERSIONS, p, f'{head} — the four model versions ({KLABEL[kind]})',
@@ -456,9 +476,9 @@ def figure_list(views):
                     head = f'{ALABEL[a]} · {PLABEL[P]} — trained at {X["vlabel"]} only, {where}'
                     add(cat, kind, 'baseline', a, P, _path(XSEC, stem, *sub, kind, 'baseline', f'{a}_{P}.png'),
                         lambda p, v=v, kind=kind, a=a, P=P, head=head, X=X, pars=pars, defaults=defaults, mark=mark, extra=extra:
-                        sweep_figure(v, kind, a, P, [X['primary'], 'FIAD', 'Diffstats'], p,
-                                     f'{head}: MSE threshold against FIAD and Diffstats ({KLABEL[kind]})',
-                                     note(kind, extra + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, '')),
+                        sweep_figure(v, kind, a, P, [X['primary']] + BASE_NAMES, p,
+                                     f'{head}: MSE threshold {against(v, a, P)} ({KLABEL[kind]})',
+                                     note(kind, extra + RAPPOR_NOTE.get(P, '') + base_note(v, a, P)),
                                      pars, defaults, mark))
                     add(cat, kind, 'versions', a, P, _path(XSEC, stem, *sub, kind, 'versions', f'{a}_{P}.png'),
                         lambda p, v=v, kind=kind, a=a, P=P, head=head, X=X, pars=pars, defaults=defaults, mark=mark, extra=extra:
@@ -475,10 +495,11 @@ def figure_list(views):
                 head = f'{ALABEL[a]} · {PLABEL[P]} — trained and tested on the ε = ' + ('1, 2, 4' if P == 'RAPPOR' else '1, 2, 4, 6') + ' design'
                 add('high_eps', kind, 'baseline', a, P, _path('high_eps', kind, 'baseline', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
-                        v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p,
-                        f'{head}: pooled β, MSE threshold against FIAD and Diffstats ({KLABEL[kind]})',
-                        note(kind, RAPPOR_HE_EXTRA + RAPPOR_NOTE[P] + RAPPOR_BASE[P] if P == 'RAPPOR' else
-                             extra + 'FIAD was run on the ε sweep only (one point in the β and r′ columns). ')))
+                        v, kind, a, P, [D.OURS] + BASE_NAMES, p,
+                        f'{head}: pooled β, MSE threshold {against(v, a, P)} ({KLABEL[kind]})',
+                        note(kind, (RAPPOR_HE_EXTRA + RAPPOR_NOTE[P] if P == 'RAPPOR' else
+                                    extra + 'FIAD was run on the ε sweep only (one point in the β and r′ columns). ')
+                             + base_note(v, a, P))))
                 add('high_eps', kind, 'versions', a, P, _path('high_eps', kind, 'versions', f'{a}_{P}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head: sweep_figure(
                         v, kind, a, P, D.VERSIONS, p, f'{head}: the four model versions ({KLABEL[kind]})',
@@ -498,8 +519,8 @@ def figure_list(views):
                 head = f'{ALABEL[a]} · {PLABEL[P]} — pooled-β model tested at β = {b:g}'
                 add('high_beta', kind, 'baseline', a, P, _path('high_beta', kind, 'baseline', f'{a}_{P}_b{b:.2f}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head, defaults=defaults, extra=extra: sweep_figure(
-                        v, kind, a, P, [D.OURS, 'FIAD', 'Diffstats'], p, f'{head}: MSE threshold against FIAD and Diffstats '
-                        f'({KLABEL[kind]})', note(kind, extra + RAPPOR_NOTE.get(P, '') + RAPPOR_BASE.get(P, '')), ['epsilon', 'splits'], defaults))
+                        v, kind, a, P, [D.OURS] + BASE_NAMES, p, f'{head}: MSE threshold {against(v, a, P)} '
+                        f'({KLABEL[kind]})', note(kind, extra + RAPPOR_NOTE.get(P, '') + base_note(v, a, P)), ['epsilon', 'splits'], defaults))
                 add('high_beta', kind, 'versions', a, P, _path('high_beta', kind, 'versions', f'{a}_{P}_b{b:.2f}.png'),
                     lambda p, v=v, kind=kind, a=a, P=P, head=head, defaults=defaults, extra=extra: sweep_figure(
                         v, kind, a, P, ['Pooled beta + fixed threshold', D.OURS], p, f'{head}: both thresholds ({KLABEL[kind]})',
@@ -570,7 +591,7 @@ def level_tables(v, ov, kind_label):
     three test datasets, each the overall of its 14 runs)."""
     out = []
     for col, _, _ in METRICS:
-        cols = D.VERSIONS + ['Diffstats', 'FIAD'] + _ref_cols(col)
+        cols = D.VERSIONS + TABLE_BASE + _ref_cols(col)
         rows = [[f'{ALABEL[a]} · {PLABEL[P]}'] + [fmt(col, cell_mean(ov, a, P, x, col)) for x in cols] for a, P in D.pairs(v, [D.OURS])]
         out.append(f'**{MLABEL[col]}, {kind_label}**\n\n' + md_table(['Attack · protocol'] + [SHORT.get(x, x) for x in cols], rows))
     return '\n'.join(out)
@@ -584,7 +605,7 @@ def beta_tables(v, kind, kind_label):
         rows = []
         for a, P in D.pairs(v, [D.OURS]):
             s = D.sweep(v, kind, a, P, 'attacker_ratio')
-            for x in D.VERSIONS + ['Diffstats', 'FIAD'] + (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
+            for x in D.VERSIONS + TABLE_BASE + (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
                 y = s[s.variant == x].set_index('attacker_ratio')
                 if not len(y):
                     continue
@@ -625,7 +646,7 @@ def xsec_table(v, kind, stem, col, high_eps=False):
         vals |= set(s[par].round(6))
     vals = sorted(vals)
     for (a, P), s in per.items():
-        for x in X['models'] + [D.OURS, 'Diffstats', 'FIAD'] + (['No removal'] if col in LIM else []):
+        for x in X['models'] + [D.OURS] + TABLE_BASE + (['No removal'] if col in LIM else []):
             y = s[s.variant == x]
             if not len(y):
                 continue
@@ -644,7 +665,7 @@ def he_table(v, kind, col):
     rows = []
     for a, P in D.pairs(v, [D.OURS]):
         x = D.sweep(v, kind, a, P, 'epsilon', HE_DEFAULTS)
-        for name in D.VERSIONS + ['Diffstats', 'FIAD'] + (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
+        for name in D.VERSIONS + TABLE_BASE + (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
             y = x[x.variant == name]
             rows.append([f'{ALABEL[a]} · {PLABEL[P]} · {SHORT.get(name, name)}'] +
                         [fmt(col, float(y[np.isclose(y.epsilon, e)][col].mean())) if np.isclose(y.epsilon, e).any() else '–' for e in eps])
@@ -664,7 +685,7 @@ def hb_mean_table(views, kind, col, eps_range):
         for b, v in hb.items():
             x = D.sweep(v, kind, a, P, 'epsilon', {'attacker_ratio': b, 'splits': 4}) if v is not None and len(v) else None
             per[b] = x[(x.epsilon >= lo - 1e-9) & (x.epsilon <= hi + 1e-9)] if x is not None else None
-        for name in ['Pooled beta + fixed threshold', D.OURS, 'Diffstats', 'FIAD'] + \
+        for name in ['Pooled beta + fixed threshold', D.OURS] + TABLE_BASE + \
                 (['No removal'] if col in LIM else ['Perfect removal'] if col == 'flagged_pct' else []):
             rows.append([f'{ALABEL[a]} · {PLABEL[P]} · {SHORT.get(name, name)}'] +
                         [fmt(col, float(x[x.variant == name][col].mean())) if x is not None and (x.variant == name).any() else '–'
@@ -776,9 +797,9 @@ def _figure_index(views):
 
 def _legend_table():
     names = {'o': 'circle', '^': 'triangle up', 'D': 'diamond', 'v': 'triangle down', 's': 'square', 'x': 'cross', '': 'none'}
-    lines = {'-': 'solid', '--': 'dashed'}
+    lines = {'-': 'solid', '--': 'dashed', '-.': 'dash-dot'}
     colour = {S.BLUE: 'blue', S.SKY: 'sky blue', S.VERMILLION: 'vermillion', S.TAN: 'tan', S.PURPLE: 'purple', S.PINK: 'pink',
-              S.ORANGE: 'orange', S.GREEN: 'green', S.GREY: 'grey', S.BLACK: 'black'}
+              S.DARK_RED: 'dark red', S.ORANGE: 'orange', S.GREEN: 'green', S.GREY: 'grey', S.BLACK: 'black'}
     rows = []
     for m, st in S.METHODS.items():
         ls = lines[st['ls']] if isinstance(st['ls'], str) else ('dotted' if st['ls'][1][0] <= 1 else 'long dashes')
@@ -792,7 +813,7 @@ def _tree():
 mse_threshold_scaling_study/
 ├── README.md
 ├── in_dist/                        main design (ε ≤ 1), in-distribution models
-│   ├── baseline/                   our detector vs FIAD and Diffstats
+│   ├── baseline/                   our detector vs MLP, FIAD and Diffstats
 │   └── versions/                   our four model versions
 ├── cross/                          main design, cross-dataset models
 │   ├── baseline/
@@ -848,6 +869,7 @@ def write_readme(views, raw, audit, tables, n_figures):
     hb_tabs = '\n'.join(hb_mean_table(views, 'in_dist', col, rng) for col in ('f1', 'flagged_pct', 'gain', 'igr')
                         for rng in ((0.1, 1.0), (1.5, 3.0))) if has_hb else \
         '_`results/high_beta_sweep/` is not on this machine: no higher-β figure or table (see "Missing or unsupported")._'
+    mlp_state = '' if src['mlp'][1] else 'Its runs are **not on this machine yet**, so no figure or table shows it.'
     text = f'''# MSE threshold and scaling study (frequency oracles): experiment index
 
 Central index of the study: what was run, how to read every figure, where the numbers are, what is missing.
@@ -858,12 +880,11 @@ Central index of the study: what was run, how to read every figure, where the nu
 A local-differential-privacy frequency oracle receives perturbed reports from n = 500,000 users; a share β of them
 are fake users who promote r = 10 target items. The study measures how well an FT-Transformer that scores each
 report, followed by a cutoff chosen for **utility** (the mean squared error of the target items after removal),
-removes the fake users, against the published detectors **FIAD** and **Diffstats**, on five protocols, two attacks
-and three datasets, plus Bloom-filter RAPPOR (no published baseline: its `baseline/` figures show our detector
-against no removal and perfect removal only). It asks three things:
+removes the fake users, against an **MLP** trained the same way and the published detectors **FIAD** and
+**Diffstats**, on five protocols and Bloom-filter RAPPOR, two attacks and three datasets. It asks three things:
 
 1. Which training set and which cutoff rule work best (the four **versions**)?
-2. How does the best version compare with FIAD and Diffstats (**baseline** comparisons)?
+2. How does the best version compare with an MLP, FIAD and Diffstats (**baseline** comparisons)?
 3. How far does a model reach outside what it was trained on: an unseen dataset (**cross-dataset**), an unseen ε or
    β (**cross-section** studies), ε up to 6 (**higher ε**) and β up to 0.20 at every ε (**higher β**)?
 
@@ -872,15 +893,15 @@ against no removal and perfect removal only). It asks three things:
 {_tree()}
 
 **`baseline/` versus `versions/`.** A `baseline/` figure holds exactly one model of ours, always with the MSE
-threshold, against FIAD and Diffstats. A `versions/` figure holds our model versions against each other and no
-published baseline. Both carry *no removal* and *perfect removal* in the recovery rows (gain, IGR, MSE) and perfect
+threshold, against the MLP, FIAD and Diffstats. A `versions/` figure holds our model versions against each other and no
+baseline. Both carry *no removal* and *perfect removal* in the recovery rows (gain, IGR, MSE) and perfect
 removal in the flagged-share row. The model of a `baseline/` figure is the model its folder is about: pooled β in
 the main, higher-ε and higher-β folders; the model trained at ε = 1 only in `fixed_eps/`; the model trained at
 β = 0.05 only in `fixed_beta/`.
 
 `in_dist/` = models trained on other runs of the test dataset. `cross/` = models trained on the other two datasets,
 with every cutoff chosen on validation runs of those two; scored on the same held-out runs. FIAD and Diffstats do
-not train, so the same baseline rows appear in both.
+not train, so the same rows appear in both; the MLP is trained per folder like our model.
 
 ## 3. Method
 
@@ -936,6 +957,15 @@ conventional alternative: best validation F1 for the fixed-β model, probability
 In `high_eps/` the same four versions are trained again on the higher-ε design (pooled: its 12 settings; fixed β:
 its 7 settings at β = 0.05). Other variants of the threshold and scaling study (three features, per-run scaling, IGR
 cutoff) have their own figure set in `../threshold_and_scaling_study/` and are not part of this one.
+
+### MLP
+
+A multi-layer perceptron (hidden layers 64, 32, 16; batch normalisation, LeakyReLU, dropout 0.2) in place of the
+FT-Transformer, everything else equal (`attacker_detector/frequency_oracles/studies/mlp_baseline/study.py`): the same four
+features, training runs and rows, z-score, batch size, learning rate and early stopping; the same MSE-threshold rule on
+the same validation runs; the same held-out users. The optimizer is the project's default for each network (Adam for
+the MLP, AdamW with a cosine schedule for the FT-Transformer). The MLP of a figure is trained on the settings of the
+model it stands next to: all settings, β = 0.05 only, or ε = 1 only. {mlp_state}
 
 ### FIAD and Diffstats
 
@@ -1016,6 +1046,7 @@ What each transfer folder shows:
 | Bloom-filter RAPPOR, higher β | `results/rappor_f5_high_beta_sweep/` | {'its pooled-β model at β 0.10, 0.15, 0.20' if src['high_beta_rappor'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_rappor_study.sh high_beta`)'} |
 | Bloom-filter RAPPOR, higher ε | `results/rappor_f5_eps_1_2_4_mse_threshold_study/` | {'Bloom-filter RAPPOR (MGA-A and APA): models trained on the ε = 1, 2, 4 design, target block F5' if src['rappor_higheps'][1] else '**not on this machine**'} |
 | FIAD and Diffstats on RAPPOR | `results/rappor_f5_threshold_study/`, `results/rappor_f5_eps_1_2_4_threshold_study/`, `results/rappor_f5_high_beta_sweep/`, each `baseline_runs/` | {'both detectors on the reports of the RAPPOR held-out runs, drawn again from their seeds' if all(src[k][1] for k in ('rappor_baselines', 'rappor_higheps_baselines', 'rappor_high_beta_baselines')) else '**not complete on this machine** (`bash scripts/frequency_oracles/run_rappor_study.sh baselines`)'} |
+| MLP | `results/mlp_baseline/` | {'an MLP next to every model of a `baseline/` figure' if src['mlp'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_mlp_baseline.sh`)'} |
 | FIAD of the higher-ε β and r′ sweeps | `results/eps_1_2_4_6_threshold_study/baseline_runs/` | {'FIAD on a new simulation of those held-out runs' if src['higheps_fiad'][1] else '**not on this machine**'} |
 | Cross-section at higher ε | `results/cross_section_high_eps/` | the ε ≤ 1 models scored on the higher-ε held-out runs |
 | Cross-section at higher ε, exact-FIAD models | `results/cross_section_high_eps_resim_oue/` | {'the models of the exact-FIAD re-simulation on the higher-ε held-out runs; replaces the line above for its pairs' if src['xsec_he_resim_oue'][1] else '**not on this machine** (`bash scripts/frequency_oracles/run_mse_study_missing.sh resim_high_eps`): the higher-ε figures of OUE and OLH-Server (MGA-A) show the earlier models of these pairs'} |

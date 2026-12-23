@@ -648,8 +648,13 @@ def plan(cfg):
 
 
 def run_path(cfg, run):
-    return os.path.join(cfg['run_dir'], 'simulated_runs', run['root'], run['role'],
-                        cell(run['dataset_type'], run['protocol']), igr.run_tag(run) + '.npz')
+    """File of a simulated run. cfg['fallback_runs'] (a study that reads another run directory): the folder that holds,
+    or will hold, a run the read directory no longer has."""
+    rel = os.path.join(run['root'], run['role'], cell(run['dataset_type'], run['protocol']), igr.run_tag(run) + '.npz')
+    path = os.path.join(cfg['run_dir'], 'simulated_runs', rel)
+    if cfg.get('fallback_runs') and not os.path.exists(path):
+        return os.path.join(cfg['fallback_runs'], rel)
+    return path
 
 
 def load_runs(cfg, root, role, protocol, datasets, betas=None):
@@ -828,7 +833,8 @@ def run_baselines(cfg, heldout, args):
 # ------------------------------------------------------------------------------------------
 
 def variant_dir(cfg, variant, root, kind, dataset, protocol):
-    return os.path.join(cfg['run_dir'], 'variants', variant, root, kind, cell(dataset, protocol, kind))
+    return os.path.join(cfg.get('models_dir') or os.path.join(cfg['run_dir'], 'variants'), variant, root, kind,
+                        cell(dataset, protocol, kind))
 
 
 def _stack(runs, spec):
@@ -882,12 +888,24 @@ def train_jobs(cfg):
             for P in rc['protocols'] for D in DATASETS for kind in ('in_dist', 'cross') if in_scope(spec, P, D, kind)]
 
 
+def network_arguments(spec, hp):
+    """(model type, constructor arguments) of a trained variant: the FT-Transformer, or the MLP when the variant sets
+    'network': 'mlp' (hidden_sizes in its training settings; studies/mlp_baseline)."""
+    from attacker_detector.models import FT_TRANSFORMER_HP_KEYS
+    network = spec.get('network', 'ft_transformer')
+    keys = ('hidden_sizes',) if network == 'mlp' else FT_TRANSFORMER_HP_KEYS
+    return network, {k: hp[k] for k in keys if hp.get(k) is not None}
+
+
 def train_model(cfg, variant, root, protocol, kind, dataset, device):
     import torch
-    from attacker_detector.models import FT_TRANSFORMER_HP_KEYS, get_model
+    from attacker_detector.models import get_model
     from attacker_detector.training import Trainer
     spec, rc = cfg['trained_variants'][variant], cfg['roots'][root]
     hp = {**cfg['train'], **spec.get('train', {})}
+    network, network_kwargs = network_arguments(spec, hp)
+    if network == 'mlp':        # settings of the other network are not part of this model
+        hp = {k: v for k, v in hp.items() if k not in igr.FT_SPEC}
     out = variant_dir(cfg, variant, root, kind, dataset, protocol)
     vpath = os.path.join(out, 'variant.json')
     if os.path.exists(vpath) and _read(vpath).get('status') == 'complete':
@@ -958,9 +976,8 @@ def train_model(cfg, variant, root, protocol, kind, dataset, device):
     refbeta._write_json(os.path.join(out, 'split_manifest.json'), manifest)
 
     torch.manual_seed(hp['seed'])
-    model = get_model('ft_transformer', input_dim=X_tr.shape[1], dropout_rate=hp['dropout'],
-                      **{k: hp[k] for k in FT_TRANSFORMER_HP_KEYS if hp.get(k) is not None})
-    trainer = Trainer(model, device, learning_rate=hp['lr'], model_type='ft_transformer', epochs=hp['epochs'],
+    model = get_model(network, input_dim=X_tr.shape[1], dropout_rate=hp['dropout'], **network_kwargs)
+    trainer = Trainer(model, device, learning_rate=hp['lr'], model_type=network, epochs=hp['epochs'],
                       pos_weight=None)
     res = trainer.fit_with_validation(X_tr, y_tr, X_val, y_val, epochs=hp['epochs'], batch_size=hp['batch_size'],
                                       patience=hp['patience'], balanced_batches=hp['balanced_batches'])
@@ -970,7 +987,7 @@ def train_model(cfg, variant, root, protocol, kind, dataset, device):
     sel = refbeta.select_threshold(refbeta.model_logits(model, X_val, device), y_val, src_beta)
     refbeta.save_threshold(out, {
         'variant': variant,
-        'model': {'type': 'ft_transformer', 'output_dir': os.path.relpath(out, ROOT), 'checkpoint': 'model.pt',
+        'model': {'type': network, 'output_dir': os.path.relpath(out, ROOT), 'checkpoint': 'model.pt',
                   'checkpoint_sha256': model_sha, 'scaler': 'scaler.json', 'scaler_sha256': scaler_sha},
         'protocol': protocol, 'training_method': identity['training_method'], 'train_datasets': tds,
         'test_dataset': dataset, 'source_beta': src_beta, 'threshold_reference_beta': src_beta,
@@ -1045,7 +1062,8 @@ def detectors(cfg, root, protocol, kind, dataset):
                                                   _thr(os.path.join(d, ALL_BETA_DIR), 'threshold_utility.json'))]
         out.append({'model': spec['model'], 'variant': variant, 'dir': d, 'source': spec['source'],
                     'features': spec['features'], 'norm': refbeta.load_scaler(d), 'pooled_training': pooled,
-                    'training_epsilons': spec.get('training_epsilons'),
+                    'training_epsilons': spec.get('training_epsilons'), 'network': spec.get('network', 'ft_transformer'),
+                    'hidden_sizes': spec.get('train', {}).get('hidden_sizes'),
                     'ft_spec': {**igr.FT_SPEC, **{k: v for k, v in spec.get('train', {}).items() if k in igr.FT_SPEC}},
                     'thresholds': {k: v for k, v in thr if v is not None}})
     return out
@@ -1062,9 +1080,15 @@ class Scorer:
         if path not in self._m:
             import torch
             ck = torch.load(path, map_location='cpu')
-            self._m[path] = (igr.build_ft(len(det['features']), det.get('ft_spec', igr.FT_SPEC),
-                                          ck['model_state_dict'] if 'model_state_dict' in ck else ck, self.device),
-                             refbeta.file_sha256(path))
+            state = ck['model_state_dict'] if 'model_state_dict' in ck else ck
+            if det.get('network') == 'mlp':
+                from attacker_detector.models import get_model
+                net = get_model('mlp', input_dim=len(det['features']), hidden_sizes=det['hidden_sizes'])
+                net.load_state_dict(state)
+                net = net.to(self.device).eval()
+            else:
+                net = igr.build_ft(len(det['features']), det.get('ft_spec', igr.FT_SPEC), state, self.device)
+            self._m[path] = (net, refbeta.file_sha256(path))
         model, _ = self._m[path]
         if list(det['norm'].get('feature_names', det['features'])) != list(det['features']):
             raise RuntimeError(f'{path}: scaler columns do not match the detector features')
@@ -1101,7 +1125,7 @@ def _select(det, runs, scorer, out_dir, extra):
                                                       if not k.startswith('utility')]}
     betas = sorted({round(u.beta, 9) for u in runs})
     rec = {'variant': extra['variant'], 'threshold_kind': 'utility',
-           'model': {'type': 'ft_transformer', 'checkpoint': os.path.relpath(os.path.join(det['dir'], 'model.pt'), ROOT),
+           'model': {'type': det.get('network', 'ft_transformer'), 'checkpoint': os.path.relpath(os.path.join(det['dir'], 'model.pt'), ROOT),
                      'checkpoint_sha256': scorer.sha(det), 'features': det['features'],
                      'feature_source': det['source'], 'global_scaling': det['norm']},
            **extra, 'objective': ut.OBJECTIVE, 'search': ut.SEARCH, 'score_scale': refbeta.SCORE_SCALE,

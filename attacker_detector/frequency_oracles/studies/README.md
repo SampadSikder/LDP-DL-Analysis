@@ -9,6 +9,7 @@ the launchers in `scripts/frequency_oracles/` run the stages in order.
 | `mse_threshold/` | `study.py`, `table.py` | Threshold of the models above chosen on the target-item MSE; scoring at every frozen threshold | `run_mse_threshold_study.sh` |
 | `high_beta_sweep/` | `study.py` | Finished pooled models scored at higher attacker shares | `run_high_beta_study.sh` |
 | `cross_section_high_eps/` | `study.py` | Cross-section models scored on the higher-ε held-out runs | `run_cross_section_high_eps.sh` |
+| `mlp_baseline/` | `study.py` | MLP baseline: an MLP next to every FT-Transformer of the `baseline/` figures, with the same features, training rows, thresholds and held-out users | `run_mlp_baseline.sh` |
 | `feature_analysis/` | `study.py` | Correlation, XGBoost and FT-Transformer importance of the candidate features | `run_feature_analysis.sh` |
 | `rappor/` | `validation.py`, `correction_validation.py`, `feature_comparison.py`, `epsilon_validation.py` | Bloom-filter RAPPOR (own README) | `run_rappor_*.sh` |
 

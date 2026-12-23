@@ -516,6 +516,7 @@ print their progress; the header of each launcher lists its stages and settings.
 | Higher ε | the first two studies | `run_high_eps_study.sh` |
 | OLH-User | the first two studies | `run_olh_user_study.sh` |
 | Cross-sections (one ε, one attacker share) | the first two studies, `studies/cross_section_high_eps/study.py` | `run_cross_section_study.sh`, `run_cross_section_high_eps.sh` |
+| MLP baseline (same features, rows, thresholds and held-out users as the FT-Transformers) | `studies/mlp_baseline/study.py` | `run_mlp_baseline.sh` |
 | Missing parts of the MSE study | the studies above | `run_mse_study_missing.sh` |
 | Feature analysis (from the initial features to the four of `v3`) | `studies/feature_analysis/study.py` | `run_feature_analysis.sh` |
 | Training at one attacker share | `attacker_detector/reference_beta.py`, `utility_threshold.py` | `run_beta_fixed.sh` |
@@ -549,7 +550,7 @@ share, each with the fixed and the MSE-selected threshold. `VARIANT` selects how
 `block_projection` and `block_overlap` is estimated (`F5` compatibility-corrected moment, the default; `F4`
 background-centred second moment; `F6` marginal weights alone; `F7` covariance). F4 fails on Zipf at ε = 4 (its block
 locks onto a frequent genuine item); F5 does not. Every dataset is restricted to the first 256 items. FIAD and
-Diffstats are not defined on RAPPOR reports. Outputs: `results/rappor_epsilon_validation/`, and for each design
+Diffstats run on RAPPOR through an adaptation (`frequency_oracles/baselines/rappor_inputs.py`; part `baselines`). Outputs: `results/rappor_epsilon_validation/`, and for each design
 `results/rappor_<variant>_[eps_1_2_4_]{threshold,mse_threshold}_study/` (`rappor_f5_...`; F4 runs have no variant in
 the name, `results/rappor_mse_threshold_study/`). Figures: `python scripts/plots/make_rappor_study_figures.py` ->
 `results/figures/frequency_oracle/rappor_mse_threshold_study/`.

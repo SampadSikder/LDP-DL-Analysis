@@ -23,6 +23,8 @@ Sources (run directories under results/, read only; a missing one is skipped):
   rappor_*baselines  <the three RAPPOR run directories>/baseline_runs   FIAD and Diffstats on RAPPOR reports
                                                                  (frequency_oracles/baselines/rappor_inputs.py); the reports
                                                                  come from the runs' seeds: the models' population
+  mlp:<source>    mlp_baseline                                   the MLP trained and scored next to the models of <source>
+                                                                 (studies/mlp_baseline): same features, rows, thresholds, runs
 
 Populations. Two rows describe the SAME held-out population when their source directories hold the same simulated
 run: same configuration key and seed, and the same no-removal IGR to 1e-9 (the estimate of the unfiltered reports;
@@ -66,6 +68,7 @@ HIGH_BETA_EXTRA = {'high_beta_rappor': os.path.join(RES, 'rappor_f5_high_beta_sw
 # whose held-out runs they simulate again. Second entry: the setting(s) the rows belong to; BY_BETA = the higher-beta
 # setting of the row's attacker share
 BY_BETA = 'by_beta'
+MLP_RUN = os.path.join(RES, 'mlp_baseline')
 BASELINE_RUNS = {
     'main_fiad': (os.path.join(RES, 'threshold_and_scaling_study', 'baseline_runs'), 'main'),
     'main_fiad_redo': (os.path.join(RES, 'threshold_and_scaling_study', 'baseline_runs_shuffled'), 'main'),
@@ -111,6 +114,12 @@ VERSION_OF = {
     (FIXED_EPS_MODEL, 'fixed_p0.5'): 'Fixed eps + fixed threshold',
     (FIXED_EPS_MODEL, 'mse_all_beta'): 'Fixed eps + MSE threshold',
 }
+# the MLP trained like a model of ours -> its name in the raw rows; a category shows the one of its primary model as 'MLP'
+MLP = 'MLP'
+MLP_OF = {'Pooled beta + MSE threshold': 'MLP pooled beta', 'Fixed beta + MSE threshold': 'MLP fixed beta',
+          'Fixed eps + MSE threshold': 'MLP fixed eps'}
+VERSION_OF.update({('mlp_pooled_beta', 'mse_all_beta'): 'MLP pooled beta', ('mlp_fixed_beta', 'mse'): 'MLP fixed beta',
+                   ('mlp_fixed_eps', 'mse_all_beta'): 'MLP fixed eps'})
 REF_OF = {'diffstats': 'Diffstats', 'fiad': 'FIAD', 'no_defense': 'No removal', 'oracle': 'Perfect removal'}
 VERSIONS = ['Fixed beta + fixed threshold', 'Pooled beta + fixed threshold', 'Fixed beta + MSE threshold',
             'Pooled beta + MSE threshold']
@@ -160,13 +169,30 @@ def available_sources(main_run=MAIN_RUN):
     """name -> (path, present) of every source the study can read."""
     out = {'main': main_run, **RUNS, 'xsec_he': XSEC_HE_RUN, 'xsec_he_resim_oue': XSEC_HE_EXTRA[0],
            'xsec_he_rappor': XSEC_HE_EXTRA[1], 'high_beta': HIGH_BETA_RUN, **HIGH_BETA_EXTRA,
-           **{k: p for k, (p, _) in BASELINE_RUNS.items()}}
+           'mlp': MLP_RUN, **{k: p for k, (p, _) in BASELINE_RUNS.items()}}
     def has(name, p):
         if name in BASELINE_RUNS:
             return bool(glob.glob(os.path.join(p, '*', '*', '*.csv')))
+        if name == 'mlp':
+            return os.path.exists(os.path.join(p, 'scores', 'scored_runs.csv'))
         return bool(glob.glob(os.path.join(p, 'scores', '*', 'scored_runs.csv'))
                     or glob.glob(os.path.join(p, 'scores', '*', '*', 'scored_runs.csv')))
     return {k: (p, has(k, p)) for k, p in out.items()}
+
+
+def mlp_rows(path=None):
+    """Scored rows of the MLP baseline with the src and setting of the models each MLP stands next to (src with the prefix
+    'mlp:'), or None."""
+    path = os.path.join(path or MLP_RUN, 'scores', 'scored_runs.csv')
+    if not os.path.exists(path):
+        return None
+    x = pd.read_csv(path)
+    src, setting = [], []
+    for s, unit, root, b in zip(x.evaluation_set, x.unit, x.root, x.attacker_ratio):
+        high_beta, high_eps = s.startswith('high_beta'), s.startswith('cross_section_high_eps')
+        src.append('mlp:' + (s if high_beta else f'xh:{unit}' if high_eps else unit))
+        setting.append('b%.2f' % b if high_beta else 'xsec_higheps' if high_eps else setting_of(root))
+    return x.assign(src=src, setting=setting)
 
 
 def load_raw(main_run=MAIN_RUN, log=print):
@@ -203,7 +229,14 @@ def load_raw(main_run=MAIN_RUN, log=print):
         for one in (setting,) if isinstance(setting, str) else setting:
             where = ['b%.2f' % b for b in x.attacker_ratio] if one == BY_BETA else one
             frames.append(x.assign(src=name, setting=where, kind='both'))
-    return label_rows(pd.concat(frames, ignore_index=True), log)
+    x = mlp_rows()
+    if x is None:
+        log(f'source mlp: {MLP_RUN} has no scored runs, skipped')
+    else:
+        frames.append(x)
+    d = label_rows(pd.concat(frames, ignore_index=True), log)
+    # the MLP study's own no-removal rows were only needed for nd, the population fingerprint of its runs
+    return d[~(d.src.str.startswith('mlp:') & d.variant.isin(REF_OF.values()))].reset_index(drop=True)
 
 
 def label_rows(d, log=print):
@@ -290,6 +323,11 @@ def pair_view(raw, category, attack, protocol):
         same = True if src == psrc else same_population(x, prim)
         parts.append(x.assign(pop='identical' if same or same is None else 'separate simulation'))
     fp = _fingerprint(prim)
+    x = here[(here.src == f'mlp:{psrc}') & (here.variant == MLP_OF[cat['primary']])]
+    x = x[[k in fp for k in zip(*[x[c] for c in KEY], x.seed)]]
+    if len(x):
+        same = [abs(nd - fp[k]) < 1e-9 for k, nd in zip(zip(*[x[c] for c in KEY], x.seed), x.nd)]
+        parts.append(x.assign(variant=MLP, pop=np.where(same, 'identical', 'separate simulation')))
     for v in BASELINES + REFERENCES:
         x = here[here.variant == v]
         x = x[[k in fp for k in zip(*[x[c] for c in KEY], x.seed)]]           # runs the primary model was scored on

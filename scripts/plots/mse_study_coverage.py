@@ -100,9 +100,12 @@ REASON = {
     'rappor_xsec_pending': ('the RAPPOR models of the main design on its higher-ε held-out runs '
                             '(results/rappor_f5_cross_section_high_eps) are not on this machine'),
     'rappor_high_beta_pending': 'the RAPPOR higher-β sweep (results/rappor_f5_high_beta_sweep) is not on this machine',
+    'mlp_pending': 'the MLP baseline (results/mlp_baseline) is not on this machine or has no scored run of this pair',
+    'mlp_separate_simulation': ('the stored held-out run was gone when the MLP was scored and was simulated again (same users, targets '
+                                'and seed, other perturbation noise). Drawn without a mark'),
     'metric_not_stored': 'the metric is not stored for this run',
 }
-CMD = {'high_beta_not_here': LAUNCH['high_beta'], 'high_beta_not_scored': LAUNCH['high_beta'],'olh_user_models_gone': LAUNCH['olh_user'], 'no_figure_olh_user': LAUNCH['olh_user'],
+CMD = {'mlp_pending': 'bash scripts/frequency_oracles/run_mlp_baseline.sh', 'high_beta_not_here': LAUNCH['high_beta'], 'high_beta_not_scored': LAUNCH['high_beta'],'olh_user_models_gone': LAUNCH['olh_user'], 'no_figure_olh_user': LAUNCH['olh_user'],
        'fiad_eps_sweep_only': LAUNCH['high_eps_fiad'], 'fiad_separate_simulation': LAUNCH['exact_fiad'],
        'model_separate_simulation': LAUNCH['exact_fiad'],
        'rappor_baselines_pending': 'bash scripts/frequency_oracles/run_rappor_study.sh baselines',
@@ -119,6 +122,9 @@ def _explain(cat, attack, protocol, method, status, cfg, primary_missing):
         if (protocol, round(float(cfg[0]), 6)) in D.INFEASIBLE:
             return 'infeasible_epsilon'
         return 'unsupported'
+    if method == D.MLP:
+        return ('mlp_pending' if status == M else 'mlp_separate_simulation' if status == I else
+                'repeats_main_sweeps' if not _plotted(cat, cfg) else 'no_figure_no_model')
     if protocol == 'RAPPOR' and method in D.BASELINES and status == M and not primary_missing:
         return 'rappor_baselines_pending'
     if protocol == 'RAPPOR' and status in (M, X):
@@ -162,9 +168,9 @@ def coverage(raw, views):
                     continue
                 for ds in D.DATASETS:
                     for kind in D.KINDS:
-                        for method in cd['models'] + D.BASELINES + D.REFERENCES:
-                            role = 'model' if method in cd['models'] else 'baseline' if method in D.BASELINES else 'reference'
-                            k_kind = kind if role == 'model' else 'both'
+                        for method in cd['models'] + [D.MLP] + D.BASELINES + D.REFERENCES:
+                            role = 'model' if method in cd['models'] else 'baseline' if method in D.BASELINES + [D.MLP] else 'reference'
+                            k_kind = kind if role == 'model' or method == D.MLP else 'both'       # the MLP is trained per kind
                             for cfg in GRID[cat]:
                                 e, b, s = cfg
                                 key = (a, P, ds, k_kind, method, round(e, 6), round(b, 6), s)
@@ -400,11 +406,13 @@ def verify(raw, views, aud, manifest, out):
     no_f = [f for f, m in base.items() if 'FIAD' not in m]
     check(f'Diffstats curve in every baseline/ figure ({len(base) - len(no_d)}/{len(base)})', not no_d, '; '.join(no_d[:5]))
     check(f'FIAD curve in every baseline/ figure ({len(base) - len(no_f)}/{len(base)})', not no_f, '; '.join(no_f[:5]))
+    no_m = [f for f, m in base.items() if D.MLP not in m]
+    check(f'MLP curve in every baseline/ figure ({len(base) - len(no_m)}/{len(base)})', not no_m, '; '.join(no_m[:5]))
     no_r = [f for f, m in base.items() if not {'No removal', 'Perfect removal'} <= m]
     check('no removal and perfect removal in every baseline/ figure', not no_r, '; '.join(no_r[:5]))
     # 2 versions figures: our models only
-    bad = [f for f, m in vers.items() if m & {'FIAD', 'Diffstats'} or len(m & models) < 2]
-    check('every versions/ figure holds two or more of our model versions and neither FIAD nor Diffstats', not bad, '; '.join(bad[:5]))
+    bad = [f for f, m in vers.items() if m & set(S.BASELINES) or len(m & models) < 2]
+    check('every versions/ figure holds two or more of our model versions and no baseline', not bad, '; '.join(bad[:5]))
     # 3 same methods in the in-distribution and the cross-dataset figure of a pair
     twin = lambda f: (f.replace('/in_dist/', '/cross/') if '/in_dist/' in f
                       else 'cross/' + f[len('in_dist/'):] if f.startswith('in_dist/') else None)

@@ -22,9 +22,12 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
+from matplotlib.font_manager import FontProperties
+from matplotlib.textpath import TextPath
 
 PALETTE = [matplotlib.colors.to_hex(c) for c in sns.color_palette('colorblind', 10)]
 BLUE, ORANGE, GREEN, VERMILLION, PURPLE, TAN, PINK, GREY, YELLOW, SKY = PALETTE
+DARK_RED = matplotlib.colors.to_hex(sns.color_palette('dark', 10)[3])        # the ten above are all taken
 BLACK = '#000000'
 INK, INK_SECONDARY = '#1a1a1a', '#4d4d4d'
 DPI = 300
@@ -37,8 +40,9 @@ GAP_W, GAP_H = 0.22, 0.30                  # between panels
 LEFT, RIGHT = 0.78, 0.18                   # margins
 
 # method -> style. Our models: solid line + filled marker = MSE threshold; dashed + open marker = fixed threshold.
-# Blue = the study's detector (pooled beta, MSE threshold). Baselines: FIAD orange, Diffstats green. References:
-# no removal grey, perfect removal black.
+# Blue = the study's detector (pooled beta, MSE threshold). Baselines: MLP dark red, FIAD orange, Diffstats green.
+# References: no removal grey, perfect removal black. ring: a larger open marker on top of the other curves, so a curve
+# that coincides with another one leaves both visible.
 METHODS = {
     'Pooled beta + MSE threshold':   dict(label='Ours: pooled β, MSE threshold', color=BLUE, marker='o', ls='-', filled=True),
     'Pooled beta + fixed threshold': dict(label='Pooled β, fixed threshold', color=SKY, marker='o', ls='--', filled=False),
@@ -46,14 +50,15 @@ METHODS = {
     'Fixed beta + fixed threshold':  dict(label='Trained at β = 0.05 only, fixed threshold', color=TAN, marker='^', ls='--', filled=False),
     'Fixed eps + MSE threshold':     dict(label='Trained at ε = 1 only, MSE threshold', color=PURPLE, marker='D', ls='-', filled=True),
     'Fixed eps + fixed threshold':   dict(label='Trained at ε = 1 only, fixed threshold', color=PINK, marker='D', ls='--', filled=False),
+    'MLP':                           dict(label='MLP', color=DARK_RED, marker='o', ls='-.', filled=False, lw=1.1, ring=True),
     'FIAD':                          dict(label='FIAD', color=ORANGE, marker='v', ls=(0, (5, 1.6)), filled=False),
     'Diffstats':                     dict(label='Diffstats', color=GREEN, marker='s', ls=(0, (1, 1.3)), filled=False),
     'No removal':                    dict(label='No removal (no defence)', color=GREY, marker='x', ls='-', filled=True, ref=True, lw=2.6),
     'Perfect removal':               dict(label='Perfect removal', color=BLACK, marker='', ls=(0, (1, 2.2)), filled=True, ref=True),
 }
 OURS = 'Pooled beta + MSE threshold'
-MODEL_METHODS = [m for m, s in METHODS.items() if m not in ('FIAD', 'Diffstats') and not s.get('ref')]
-BASELINES = ['FIAD', 'Diffstats']
+MODEL_METHODS = [m for m, s in METHODS.items() if m not in ('MLP', 'FIAD', 'Diffstats') and not s.get('ref')]
+BASELINES = ['MLP', 'FIAD', 'Diffstats']
 REFERENCES = ['No removal', 'Perfect removal']
 
 PROTOCOL_ORDER = ['OUE', 'HST_User', 'OLH_User', 'OLH_Server', 'HST_Server']
@@ -102,9 +107,10 @@ def line(ax, x, y, name, lim=None, label=None, floor=None, color=None, record=Tr
     x, y = x[o], y[o]
     ref = st.get('ref', False)
     mk = st.get('marker', 'o')
-    kw = dict(color=c, ls=st.get('ls', '-'), lw=st.get('lw', LW_REF if ref else LW), marker=mk or None, ms=MS * (0.85 if ref else 1.0),
-              mfc=c if st.get('filled', True) else 'white', mec=c, mew=1.1,
-              zorder=2 if ref else (4 if st.get('filled', True) else 3), label=label or st.get('label', name))
+    kw = dict(color=c, ls=st.get('ls', '-'), lw=st.get('lw', LW_REF if ref else LW), marker=mk or None,
+              ms=MS * (0.85 if ref else 1.65 if st.get('ring') else 1.0),
+              mfc='none' if st.get('ring') else c if st.get('filled', True) else 'white', mec=c, mew=1.1,
+              zorder=5 if st.get('ring') else 2 if ref else (4 if st.get('filled', True) else 3), label=label or st.get('label', name))
     yy = y.copy()
     if floor is not None:
         yy = np.where(np.isfinite(y) & (y <= 0), floor, y)
@@ -142,6 +148,16 @@ def legend_ncol(w):
     return max(1, int(w // 3.2))
 
 
+def fit_lines(text, chars, width, size, weight='normal'):
+    """`text` wrapped at `chars` characters, or at fewer when a line would be wider than `width` inches."""
+    font = FontProperties(family=plt.rcParams['font.family'], weight=weight, size=size)
+    while True:
+        lines = textwrap.wrap(text, chars)
+        if chars <= 20 or all(TextPath((0, 0), line, prop=font).get_extents().x1 / 72 <= width for line in lines):
+            return lines
+        chars -= 1
+
+
 def panel_grid(nrows, ncols, title, note, n_legend=6, sharey='row', gap_w=GAP_W):
     """A figure of nrows x ncols panels of the fixed panel size, with the title and the wrapped note above and
     room below for a legend of `n_legend` entries. gap_w: horizontal gap in inches (wider when every panel has its
@@ -149,8 +165,9 @@ def panel_grid(nrows, ncols, title, note, n_legend=6, sharey='row', gap_w=GAP_W)
     apply()
     w = LEFT + ncols * PANEL_W + (ncols - 1) * gap_w + RIGHT
     legend_rows = int(np.ceil(n_legend / legend_ncol(w)))
-    title_lines = textwrap.wrap(title, int(w * 11.5))
-    note_lines = textwrap.wrap(note, int(w * 16.5)) if note else []
+    room = w - LEFT * 0.25 - 0.1
+    title_lines = fit_lines(title, int(w * 11.5), room, FONT['title'], 'bold')
+    note_lines = fit_lines(note, int(w * 16.5), room, FONT['note']) if note else []
     top = 0.16 + 0.19 * len(title_lines) + 0.135 * len(note_lines) + 0.16
     bottom = 0.46 + 0.19 * legend_rows + 0.12
     h = top + nrows * PANEL_H + (nrows - 1) * GAP_H + bottom
